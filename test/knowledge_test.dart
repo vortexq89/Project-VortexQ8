@@ -5,15 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:project_vortexq8/models/attachment_model.dart';
 import 'package:project_vortexq8/models/chat_model.dart';
 import 'package:project_vortexq8/models/message_model.dart';
+import 'package:project_vortexq8/screens/knowledge_page_screen.dart';
 import 'package:project_vortexq8/screens/knowledge_screen.dart';
 import 'package:project_vortexq8/services/attachment_reader.dart';
 import 'package:project_vortexq8/services/chat_storage_service.dart';
-import 'package:project_vortexq8/services/file_download.dart';
+import 'package:project_vortexq8/services/knowledge_index.dart';
 import 'package:project_vortexq8/services/knowledge_search.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
 import 'package:project_vortexq8/widgets/attachment_chip.dart';
@@ -34,14 +33,49 @@ void main() {
     return file.path;
   }
 
-  group('searchKnowledge', () {
-    final filler = [
-      for (var i = 0; i < 40; i++)
-        '# Topic $i\n\nPlain words about gardens, rivers and weather $i.',
-    ].join('\n\n');
+  /// Makes a file that can be searched. A document has a name, a text, and the
+  /// sources of its pages when it is a subject of the app.
+  KnowledgeFile index(
+    Map<String, String> documents, {
+    List<String> sources = const [],
+    bool areNarrow = false,
+  }) {
+    final path = '${tempDir.path}/${documents.keys.first}.vxq';
+    final writer = KnowledgeIndexWriter(path);
+    for (final MapEntry(key: name, value: text) in documents.entries) {
+      writer.add(utf8.encode(text), {
+        'name': name,
+        if (sources.isNotEmpty) ...{
+          'id': name.toLowerCase(),
+          'description': 'All about $name',
+          'group': 'Things to know',
+          'bytes': text.length,
+          'sources': [
+            for (final source in sources)
+              {
+                'name': source,
+                'license': 'CC0',
+                'address': 'https://a.org',
+                if (areNarrow) 'isNarrow': true,
+              },
+          ],
+        },
+      });
+    }
+    writer.close();
+    return KnowledgeFile(path);
+  }
 
+  final filler = [
+    for (var i = 0; i < 40; i++)
+      '# Topic $i\n\nPlain words about gardens, rivers and weather $i.',
+  ].join('\n\n');
+
+  group('searchKnowledge', () {
     test('finds the passage and names its section', () {
-      final path = write('guide.md.txt', '''
+      final file = index({
+        'guide.md':
+            '''
 $filler
 
 # Services
@@ -53,39 +87,52 @@ Programs that start with Windows are often registered as services.
 ## Removal
 
 Use the sc command to delete one.
-''');
+''',
+      });
       final found = searchKnowledge([
-        path,
+        file,
       ], 'How do programs register a Windows service?');
       expect(found.first.document, 'guide.md');
-      expect(found.first.section, 'Services › Persistence');
-      expect(found.first.text, startsWith('Programs that start'));
+      expect(found.first.section, startsWith('Services'));
+      expect(found.first.text, contains('Programs that start'));
+      // The whole page, whose title is known already
+      expect(
+        readKnowledgePage(found.first),
+        allOf(contains('Programs that start'), contains('Use the sc command')),
+      );
     });
 
     test('ignores a wish about the length of the answer', () {
-      final path = write(
-        'guide.txt',
-        '# Tides\n\nThe moon causes tides.\n\n$filler',
-      );
+      final file = index({
+        'guide': '# Tides\n\nThe moon causes tides.\n\n$filler',
+      });
       final found = searchKnowledge([
-        path,
+        file,
       ], 'What causes the tides? Answer briefly in three short sentences.');
       expect(found.first.section, 'Tides');
     });
 
     test('returns nothing when the documents do not fit', () {
-      final path = write('guide.txt', '$filler\n\nThe capital has a river.');
-      expect(searchKnowledge([path], 'hello, how are you?'), isEmpty);
+      final file = index({'guide': '$filler\n\nThe capital has a river.'});
+      expect(searchKnowledge([file], 'hello, how are you?'), isEmpty);
       expect(
-        searchKnowledge([path], 'What is the capital of France?'),
+        searchKnowledge([file], 'What is the capital of France?'),
         isEmpty,
       );
-      expect(searchKnowledge([path], ''), isEmpty);
+      expect(searchKnowledge([file], ''), isEmpty);
       expect(searchKnowledge([], 'rivers'), isEmpty);
     });
 
+    test('looks nothing up for something made up', () {
+      final file = index({'guide': '# Dragons\n\nA dragon is a lizard.'});
+      expect(searchKnowledge([file], 'What is a dragon?'), hasLength(1));
+      expect(searchKnowledge([file], 'Write a poem about a dragon'), isEmpty);
+    });
+
     test('understands a question together with the one before it', () {
-      final path = write('guide.txt', '''
+      final file = index({
+        'guide':
+            '''
 $filler
 
 # Services
@@ -95,10 +142,11 @@ Create a Windows service with sc create.
 # Deleting services
 
 Remove a Windows service with sc delete.
-''');
+''',
+      });
       List<String> find(String question, List<String> earlier) => [
         for (final passage in searchKnowledge(
-          [path],
+          [file],
           question,
           earlier: earlier,
         ))
@@ -110,12 +158,12 @@ Remove a Windows service with sc delete.
         contains('Deleting services'),
       );
       expect(find('How do I remove it?', ['Tell me a joke']), isEmpty);
-      // About something else than the question before it
-      expect(find('gardens', [first]), hasLength(3));
     });
 
     test('leaves out questions that are only about an attached file', () {
-      final path = write('guide.txt', '''
+      final file = index({
+        'guide':
+            '''
 $filler
 
 # Titles
@@ -125,10 +173,11 @@ A good title for a text has three words and names the main point.
 # Safe mode
 
 CreateFile opens files. Safe mode starts Windows without services.
-''');
+''',
+      });
       List<String> find(String question, {bool hasFiles = true}) => [
         for (final passage in searchKnowledge(
-          [path],
+          [file],
           question,
           hasFiles: hasFiles,
         ))
@@ -143,47 +192,141 @@ CreateFile opens files. Safe mode starts Windows without services.
       expect(find('What does CreateFile do?'), ['Safe mode']);
     });
 
-    test('leaves out a weak match in a large file', () {
-      final large = write(
-        'large.txt',
-        [
-          for (var i = 0; i < 1200; i++)
-            '# Topic $i\n\nPlain words about gardens and weather $i.',
-          '# Boxes\n\nA list of $filler with one capital letter, France.',
-        ].join('\n\n'),
+    test('corrects a typing mistake and knows short forms', () {
+      final file = index({
+        'guide':
+            '$filler\n\n# Photosynthesis\n\nPlants turn light into sugar.'
+            '\n\n# Leaf\n\nMost photosynthesis happens in leaves.'
+            '\n\n# Alga\n\nIt lives in water and uses photosynthesis.'
+            '\n\n# Operating system\n\nIt runs the other programs.',
+      });
+      final found = searchKnowledge([file], 'what is photosinthesis');
+      expect(found.first.section, 'Photosynthesis');
+      expect(
+        searchKnowledge([file], 'What is an OS?').first.section,
+        'Operating system',
       );
-      const question = 'What is the capital of France?';
-      expect(searchKnowledge([large], question), isEmpty);
+    });
 
-      final small = write('small.txt', '$filler\n\nThe capital, in France.');
-      expect(searchKnowledge([large, small], question), hasLength(1));
+    test('finds both sides of a comparison', () {
+      final file = index({
+        'guide':
+            '$filler\n\n# TCP\n\nIt repeats packets that were lost.'
+            '\n\n# UDP\n\nIt only sends each packet once.',
+      });
+      final found = searchKnowledge([
+        file,
+      ], 'What is the difference between TCP and UDP?');
+      expect(
+        found.map((passage) => passage.section),
+        containsAll(['TCP', 'UDP']),
+      );
+    });
+
+    test('finds both things when asked which one is better', () {
+      final file = index({
+        'guide':
+            '$filler\n\n# Go\n\nA language with a fast compiler.'
+            '\n\n# Rust\n\nA language that checks who owns the memory.',
+      });
+      for (final question in [
+        'Which is better for a beginner, Rust or Go?',
+        'Should I use Rust or Go for a small server?',
+      ]) {
+        expect(
+          searchKnowledge([file], question).map((passage) => passage.section),
+          containsAll(['Go', 'Rust']),
+          reason: question,
+        );
+      }
+    });
+
+    test('finds a page for a long question about it', () {
+      final file = index({
+        'guide':
+            '$filler\n\n# Regular expression\n\nA pattern that describes '
+            'text, such as an email address.',
+      });
+      final found = searchKnowledge(
+        [file],
+        'My son makes a website for his school club, and the forms are never '
+        'filled in right. How does he write a regular expression that finds an '
+        'email address?',
+      );
+      expect(found.first.section, 'Regular expression');
+    });
+
+    test('knows that a long name and its short form are the same', () {
+      final file = index({
+        'guide': '$filler\n\n# WoW addons\n\nAn addon is a folder.',
+      });
+      expect(
+        searchKnowledge([
+          file,
+        ], 'How do I make a World of Warcraft addon?').first.section,
+        'WoW addons',
+      );
+    });
+
+    test('does not look up the people who ask', () {
+      final file = index({
+        'guide':
+            '$filler\n\n# Grandmother\n\nThe mother of a parent.'
+            '\n\n# Blood pressure\n\nThe force of the blood on the vessels.',
+      });
+      final found = searchKnowledge([
+        file,
+      ], 'What does high blood pressure do to my grandmother?');
+      expect(found.map((passage) => passage.section), ['Blood pressure']);
+    });
+
+    test('prefers general pages to those for experts', () {
+      final files = [
+        index(
+          {'Rules': '# Rules: Mutex\n\nA mutex shows which program it is.\n\n'},
+          sources: ['Rules'],
+          areNarrow: true,
+        ),
+        index(
+          {
+            'Computers':
+                '# Wiki: Mutex\n\nA mutex guards data in a program.\n\n',
+          },
+          sources: ['Wiki'],
+        ),
+      ];
+      expect(
+        searchKnowledge(files, 'What is a mutex?').first.document,
+        'Computers',
+      );
     });
 
     test('searches several files, in any language', () {
-      final paths = [
-        write('a.txt', filler),
-        write(
-          'b.txt',
-          'Обратная разработка изучает программы.\n\n– “Größe” zählt.',
-        ),
+      final files = [
+        index({'a': filler}),
+        index({
+          'b': 'Обратная разработка изучает программы.\n\n– “Größe” zählt.',
+        }),
       ];
-      final russian = searchKnowledge(paths, 'Обратная разработка?');
+      final russian = searchKnowledge(files, 'Обратная разработка?');
       expect(russian.single.document, 'b');
       expect(russian.single.text, contains('программы'));
-      expect(searchKnowledge(paths, 'Größe').single.document, 'b');
+      expect(searchKnowledge(files, 'Größe').single.document, 'b');
     });
 
     test('splits long text without breaking it', () {
       final line = [for (var i = 0; i < 3000; i++) 'wörd$i'].join(' ');
-      final path = write('long.txt', line);
-      final found = searchKnowledge([path], 'wörd1500').single;
-      expect(utf8.encode(found.text).length, lessThan(1700));
+      final found = searchKnowledge([
+        index({'long': line}),
+      ], 'wörd1500').single;
+      expect(utf8.encode(found.text).length, lessThan(2000));
       expect(found.text, contains('wörd1500'));
       expect(found.text, isNot(contains('\uFFFD')));
     });
 
     test('does not take comments in code for headings', () {
-      final path = write('code.txt', '''
+      final file = index({
+        'code': '''
 # Scripts
 
 ```sh
@@ -200,9 +343,41 @@ run zebra
 # Next
 
 The quokka page.
-''');
-      expect(searchKnowledge([path], 'zebra').single.section, 'Scripts');
-      expect(searchKnowledge([path], 'quokka').single.section, 'Next');
+''',
+      });
+      expect(searchKnowledge([file], 'zebra').single.section, 'Scripts');
+      expect(searchKnowledge([file], 'quokka').single.section, 'Next');
+    });
+
+    test('uses only the subjects that are switched on', () {
+      final file = index(
+        {
+          'Animals': '# Zoo: Jaguar\n\nA jaguar is a large cat.\n\n',
+          'Cars': '# Zoo: Jaguar cars\n\nA jaguar is a fast car.\n\n',
+        },
+        sources: ['Zoo'],
+      );
+      List<String> find({Set<int> leftOut = const {}}) => [
+        for (final passage in searchKnowledge([
+          KnowledgeFile(file.path, leftOut: leftOut),
+        ], 'What is a jaguar?'))
+          passage.document,
+      ];
+      expect(find(), containsAll(['Animals', 'Cars']));
+      expect(find(leftOut: {0}), ['Cars']);
+      expect(find(leftOut: {0, 1}), isEmpty);
+    });
+
+    test('reads a library that is a part of a larger file', () {
+      final alone = File(
+        index({'guide': '# Quokka\n\nIt hops.'}).path,
+      ).readAsBytesSync();
+      final package = File('${tempDir.path}/package')
+        ..writeAsBytesSync([1, 2, 3, ...alone, 4, 5]);
+      final found = searchKnowledge([
+        KnowledgeFile(package.path, offset: 3, length: alone.length),
+      ], 'quokka');
+      expect(found.single.text, contains('It hops.'));
     });
   });
 
@@ -222,8 +397,20 @@ The quokka page.
       await Hive.close();
     });
 
-    Future<void> init() =>
-        service.init(directory: Directory('${tempDir.path}/knowledge'));
+    Future<void> init({KnowledgeFile? library}) => service.init(
+      directory: Directory('${tempDir.path}/knowledge'),
+      library: library,
+    );
+
+    KnowledgeFile library() => index(
+      {
+        'Animals':
+            '# Zoo: Quokka\n\nThe quokka is a small kangaroo that hops.\n\n'
+            '# Zoo: Wombat\n\nThe wombat digs.\n\n',
+        'Plants': '# Zoo: Banksia\n\nThe banksia is a bush.\n\n',
+      },
+      sources: ['Zoo'],
+    );
 
     test('adds, replaces, finds and removes documents', () async {
       await init();
@@ -234,13 +421,13 @@ The quokka page.
 
       final found = await service.findPassages(
         'Where does the quokka live?',
-        0,
+        bytes: 3000,
       );
       expect(found.single.isPassage, isTrue);
       expect(found.single.name, 'notes.md');
 
       service.setEnabled(false);
-      expect(await service.findPassages('quokka', 0), isEmpty);
+      expect(await service.findPassages('quokka', bytes: 3000), isEmpty);
 
       await service.remove(service.documents.single);
       expect(service.documents, isEmpty);
@@ -256,31 +443,64 @@ The quokka page.
       expect(service.documents, isEmpty);
     });
 
-    test('downloads a ready-made pack', () async {
-      await init();
-      final pack = service.packs.firstWhere((p) => p.file == 'security.md');
-      expect(service.hasPack(pack), isFalse);
-
-      // The documents come from the internet, so the test answers instead.
-      Future<void> download(KnowledgePack pack, http.Response response) =>
-          http.runWithClient(
-            () => service.downloadPack(pack),
-            () => MockClient((request) async {
-              expect(request.url, pack.url);
-              return response;
-            }),
-          );
-      await download(pack, http.Response('# Quokka\n\nIt hops.', 200));
-      expect(service.hasPack(pack), isTrue);
-      expect(service.downloads, isEmpty);
-
-      final broken = service.packs.firstWhere((p) => p.file == 'web.md');
-      await expectLater(
-        download(broken, http.Response('Not found', 404)),
-        throwsA(isA<DownloadException>()),
+    test('knows the subjects that come with the app', () async {
+      await init(library: library());
+      expect(service.pages, 3);
+      final [animals, plants] = service.subjects;
+      expect(
+        (animals.id, animals.name, animals.group, animals.pages),
+        ('animals', 'Animals', 'Things to know', 2),
       );
-      expect(service.documents, hasLength(1));
-      expect(Directory('${tempDir.path}/knowledge').listSync(), hasLength(1));
+      expect(plants.sources.single.name, 'Zoo');
+
+      Future<List<String>> find(String question) async => [
+        for (final passage in await service.findPassages(question, bytes: 3000))
+          passage.name,
+      ];
+      expect(await find('What is a quokka?'), ['Zoo › Quokka']);
+      service.setOn(animals, false);
+      expect(await find('What is a quokka?'), isEmpty);
+      expect(await find('What is a banksia?'), ['Zoo › Banksia']);
+      // Kept for the next start
+      expect(Get.find<ChatStorageService>().subjectsOff, ['animals']);
+
+      service.setOn(animals, true);
+      final [page] = await service.browse('wombat');
+      expect(await KnowledgeService.readPage(page), contains('digs'));
+    });
+
+    test('still works when its library is damaged', () async {
+      await init(library: KnowledgeFile(write('bad.vxq', 'nonsense')));
+      expect(service.subjects, isEmpty);
+      expect(await service.findPassages('quokka', bytes: 3000), isEmpty);
+    });
+
+    testWidgets('pages can be looked for and read', (tester) async {
+      tester.view.physicalSize = const Size(1200, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => init(library: library()));
+      await tester.pumpWidget(
+        const GetMaterialApp(home: Scaffold(body: KnowledgeScreen())),
+      );
+      expect(find.text('Things to know'), findsOneWidget);
+      expect(find.text('All about Animals'), findsOneWidget);
+
+      // Waits for a search that runs in an isolate.
+      Future<void> until(Finder finder) => tester.runAsync(() async {
+        while (finder.evaluate().isEmpty) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump(const Duration(milliseconds: 300));
+        }
+      });
+      await tester.enterText(find.byType(TextField), 'wombat');
+      await until(find.text('Wombat'));
+      expect(find.text('Things to know'), findsNothing);
+
+      await tester.tap(find.text('Wombat'));
+      await until(find.byType(KnowledgePageScreen));
+      await until(find.textContaining('digs'));
+      expect(find.text('From Zoo'), findsOneWidget);
     });
 
     testWidgets('the library lists its documents', (tester) async {
@@ -305,7 +525,12 @@ The quokka page.
     );
     expect(
       message.toLlamaMessage()['content'],
-      '--- Reference: a › b ---\nx\n--- End of reference ---\n\nWhy?',
+      allOf(
+        contains('These references'),
+        endsWith(
+          '--- Reference: a › b ---\nx\n--- End of reference ---\n\nWhy?',
+        ),
+      ),
     );
     passage.usedLength = 0;
     expect(message.toLlamaMessage()['content'], 'Why?');

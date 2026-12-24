@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 
 import '../controllers/chat_controller.dart';
 import '../controllers/model_controller.dart';
+import '../controllers/navigation.dart';
 import '../controllers/theme_controller.dart';
 import '../main.dart' show appName, appRepository, appVersion;
 import '../services/background_optimizer_service.dart';
@@ -14,7 +15,6 @@ import '../services/llm_service.dart';
 import '../services/model_manager.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
-import '../widgets/message_view.dart' show openLink;
 import '../widgets/vortex_mark.dart';
 import 'logs_screen.dart';
 
@@ -57,6 +57,28 @@ class SettingsScreen extends StatelessWidget {
                   child: Text(chats.temperature.value.toStringAsFixed(1)),
                 ),
               ],
+            ),
+          ),
+        ),
+        SettingRow(
+          title: 'Think before answering',
+          description:
+              'Answers get better when a model thinks first, and take longer. '
+              'Only some models can. Automatic does it when this device is '
+              'fast enough.',
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Obx(
+              () => SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'auto', label: Text('Automatic')),
+                  ButtonSegment(value: 'on', label: Text('Always')),
+                  ButtonSegment(value: 'off', label: Text('Never')),
+                ],
+                selected: {chats.thinking.value},
+                onSelectionChanged: (values) => chats.setThinking(values.first),
+              ),
             ),
           ),
         ),
@@ -121,6 +143,12 @@ class SettingsScreen extends StatelessWidget {
             );
           }),
         ),
+        if (!isWide(context))
+          SettingRow(
+            title: 'API',
+            description: 'Lets other apps ask your model.',
+            child: _button('Open', () => currentPage.value = AppPage.api),
+          ),
         if (Platform.isAndroid)
           SettingRow(
             title: 'Background use',
@@ -341,26 +369,26 @@ class ComputeSetting extends StatefulWidget {
 }
 
 class _ComputeSettingState extends State<ComputeSetting> {
-  /// More layers than any model in the catalog has, which means all of them.
-  static const _allLayers = 99;
+  static const _allLayers = ChatStorageService.allLayers;
 
   static final Map<String, String> _choices = {
+    'auto': 'Automatic',
     'cpu': 'Processor',
-    if (Platform.isMacOS || Platform.isIOS) 'metal': 'Graphics (Metal)',
-    if (Platform.isWindows || Platform.isLinux) 'vulkan': 'Graphics (Vulkan)',
+    if (Platform.isMacOS || Platform.isIOS) 'metal': 'Graphics',
+    if (Platform.isWindows || Platform.isLinux) 'vulkan': 'Graphics card',
     if (Platform.isAndroid) ...{'vulkan': 'Vulkan', 'opencl': 'OpenCL'},
   };
 
   late String _backend = _choices.containsKey(widget.storage.backendType)
       ? widget.storage.backendType
-      : 'cpu';
+      : 'auto';
   late int _layers = widget.storage.gpuLayers;
   bool _isChanged = false;
 
   void _selectBackend(String backend) {
     setState(() {
       _backend = backend;
-      _layers = backend == 'cpu' ? 0 : _allLayers;
+      _layers = _allLayers;
       _isChanged = true;
     });
     widget.storage.backendType = _backend;
@@ -393,9 +421,10 @@ class _ComputeSettingState extends State<ComputeSetting> {
       children: [
         SettingRow(
           title: 'Compute with',
-          description:
-              'The processor works on every device. A graphics card can be '
-              'much faster when the model fits in its memory.',
+          description: Platform.isAndroid
+              ? 'Automatic uses the processor, which works on every phone.'
+              : 'Automatic uses a good graphics card when there is one. It is '
+                    'much faster than the processor.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -408,7 +437,7 @@ class _ComputeSettingState extends State<ComputeSetting> {
                 selected: {_backend},
                 onSelectionChanged: (names) => _selectBackend(names.first),
               ),
-              if (Platform.isAndroid && _backend != 'cpu')
+              if (Platform.isAndroid && _backend != 'cpu' && _backend != 'auto')
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
                   child: Text(
@@ -426,23 +455,27 @@ class _ComputeSettingState extends State<ComputeSetting> {
                     child: const Text('Reload the model to use this'),
                   );
                 }
-                if (!llm.isGraphicsMissing.value) {
-                  return const SizedBox.shrink();
-                }
+                final card = llm.graphicsName.value;
                 return Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text(
-                    'The app found no graphics card that it can use, so the '
-                    'processor does the work. A newer graphics driver may '
-                    'help.',
-                    style: warning,
-                  ),
+                  child: llm.isGraphicsMissing.value
+                      ? Text(
+                          'The app found no graphics card that it can use, so '
+                          'the processor does the work. A newer graphics '
+                          'driver may help.',
+                          style: warning,
+                        )
+                      : Text(
+                          'The loaded model runs on '
+                          '${card.isEmpty ? 'the processor' : card}.',
+                          style: warning.copyWith(color: context.c.muted),
+                        ),
                 );
               }),
             ],
           ),
         ),
-        if (_backend != 'cpu')
+        if (_backend != 'cpu' && _backend != 'auto')
           SettingRow(
             title: 'Layers on the graphics card',
             description:

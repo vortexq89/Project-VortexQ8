@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:math';
 import 'package:get/get.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../models/ai_model_info.dart';
 import '../models/file_size.dart';
+import '../services/background_optimizer_service.dart';
 import '../services/file_download.dart';
 import '../services/model_manager.dart';
 import '../services/llm_service.dart';
@@ -28,6 +32,7 @@ class ModelController extends GetxController {
       false.obs; // True when copying file from internal storage
   final loadingStatusMsg = ''.obs;
   final loadingProgress = 0.0.obs; // 0.0 to 1.0
+  late final _notWanted = _storage.modelNotWanted.obs;
   int _loadRequest = 0; // The newest load; older ones leave the state alone
   Future<void> _load = Future.value();
   bool _loadClosedApp = false;
@@ -45,6 +50,8 @@ class ModelController extends GetxController {
       selectedModelFilename.value = lastId;
     }
 
+    unawaited(_lookAtDevice());
+
     // Listen to LLM service loading state for progress
     ever(_llm.loadingProgress, (double progress) {
       loadingProgress.value = progress;
@@ -58,22 +65,27 @@ class ModelController extends GetxController {
 
   /// Download a model.
   Future<void> downloadModel(AiModelInfo model) async {
-    final confirmed = await _confirmLargeModel(model.sizeGb);
+    final confirmed = await _confirmLargeModel(model.loadedGb);
     if (!confirmed) return;
 
-    LogService? log;
-    try {
-      log = Get.find<LogService>();
-    } catch (_) {}
+    final log = _log;
     log?.info(
       'Starting download: ${model.name} (${model.sizeGb} GB)',
       source: 'Download',
     );
     try {
-      await _manager.downloadModel(model);
+      final download = _manager.downloadModel(model);
+      unawaited(BackgroundOptimizerService.checkAndPrompt());
+      await download;
       if (_manager.isModelDownloaded(model)) {
         log?.info('Download complete: ${model.name}', source: 'Download');
-        notify('${model.name} is downloaded and ready to load.');
+        final isFirst = !_llm.isLoaded.value && !isLoadingModel.value;
+        notify(
+          isFirst
+              ? '${model.name} is downloaded. It is loading now.'
+              : '${model.name} is downloaded and ready to load.',
+        );
+        if (isFirst) unawaited(loadModel(model.filename));
       } else {
         log?.info('Download cancelled: ${model.name}', source: 'Download');
       }
@@ -133,11 +145,7 @@ class ModelController extends GetxController {
       _storage.lastModelId = filename;
     } catch (e) {
       if (request != _loadRequest) return;
-      LogService? log;
-      try {
-        log = Get.find<LogService>();
-      } catch (_) {}
-      log?.error('Load failed: $filename — $e', source: 'Model');
+      _log?.error('Load failed: $filename: $e', source: 'Model');
       notify('The model was not loaded. ${errorText(e)}', isError: true);
     } finally {
       if (request == _loadRequest) {
@@ -149,16 +157,27 @@ class ModelController extends GetxController {
     }
   }
 
-  /// The model from last time, when its file is still here.
+  /// The model from last time when its file is still here, or else the one that
+  /// gives the best answers on this device.
   String? get readyFilename {
     final filename = selectedModelFilename.value;
-    return filename != null && downloadedModels.contains(filename)
-        ? filename
-        : downloadedModels.firstOrNull;
+    if (filename != null && downloadedModels.contains(filename)) {
+      return filename;
+    }
+    final device = this.device.value;
+    AiModelInfo? best;
+    for (final model in catalog) {
+      if (device == null || !device.canRun(model)) continue;
+      if (!downloadedModels.contains(model.filename)) continue;
+      if (best == null || device.valueOf(model) > device.valueOf(best)) {
+        best = model;
+      }
+    }
+    return best?.filename ?? downloadedModels.firstOrNull;
   }
 
-  /// Loads the model from last time, when none is loaded. Returns whether a
-  /// question can be answered now.
+  /// Loads the model for the next question, when none is loaded. Returns
+  /// whether the question can be answered now.
   Future<bool> ensureLoaded() async {
     if (_llm.isLoaded.value) return true;
     if (isLoadingModel.value) {
@@ -190,21 +209,13 @@ class ModelController extends GetxController {
   String? recoverFromInterruptedLoad() {
     final filename = _storage.modelBeingLoaded;
     if (filename.isEmpty) return null;
+    final usedGpu = _storage.wasLoadedWithGraphics;
     _storage.setModelBeingLoaded('');
     _loadClosedApp = true;
 
     final name = getModelInfo(filename)?.name ?? filename;
-    final usedGpu = _storage.backendType != 'cpu';
-    if (usedGpu) {
-      _storage.backendType = 'cpu';
-      _storage.gpuLayers = 0;
-    }
-    try {
-      Get.find<LogService>().warn(
-        'The app closed while loading $filename',
-        source: 'Model',
-      );
-    } catch (_) {}
+    if (usedGpu) _storage.backendType = 'cpu';
+    _log?.warn('The app closed while loading $filename', source: 'Model');
 
     final advice = usedGpu
         ? 'The graphics chip may not support this model, so the app now uses '
@@ -249,16 +260,63 @@ class ModelController extends GetxController {
     }
   }
 
-  final double? memoryGb = readDeviceMemoryGb();
+  /// What this device can run models with, or null when it does not say.
+  final device = Rxn<Device>();
   static final isPhone = Platform.isAndroid || Platform.isIOS;
 
-  Future<bool> _confirmLargeModel(double sizeGb) async {
-    if (!mayNotFit(sizeGb, memoryGb, isPhone: isPhone)) return true;
-    final memory = memoryGb;
+  Future<void> _lookAtDevice() async {
+    final memory = readDeviceMemoryGb();
+    if (memory == null) return;
+    Device withCard(double graphicsGb) => Device(
+      memory,
+      graphicsGb: graphicsGb,
+      isPhone: isPhone,
+      isApple: Abi.current() == Abi.macosArm64,
+    );
+    device.value = withCard(0);
+    if (_storage.backendType == 'cpu') return;
+    final graphics = await readGraphicsMemoryGb();
+    if (graphics > 0) device.value = withCard(graphics);
+    _log?.info(
+      'This device has ${memory.toStringAsFixed(1)} GB of memory, and '
+      '${graphics.toStringAsFixed(1)} GB on a graphics card',
+      source: 'Model',
+    );
+  }
+
+  /// The catalog model with the best answers on this device.
+  AiModelInfo? get bestChatModel {
+    final device = this.device.value;
+    if (device == null) return catalog.firstOrNull;
+    return suggestModels(catalog, device)[ModelPurpose.chat] ??
+        catalog.firstOrNull;
+  }
+
+  /// The best model for this device, when all that are here are much smaller
+  /// and the user has not turned it down.
+  AiModelInfo? get strongerModel {
+    final best = device.value == null ? null : bestChatModel;
+    if (best == null || best.id == _notWanted.value) return null;
+    if (_manager.downloads.containsKey(best.filename)) return null;
+    final largest = _manager.sizesGb.values.fold(0.0, max);
+    return largest < best.loadedGb * 0.4 ? best : null;
+  }
+
+  void hideStrongerModel() {
+    _notWanted.value = strongerModel?.id ?? _notWanted.value;
+    _storage.modelNotWanted = _notWanted.value;
+  }
+
+  LogService? get _log =>
+      Get.isRegistered<LogService>() ? Get.find<LogService>() : null;
+
+  Future<bool> _confirmLargeModel(double loadedGb) async {
+    if (!mayNotFit(loadedGb, device.value)) return true;
+    final memory = device.value?.memoryGb;
     return confirm(
       title: 'This model may be too large',
       message: [
-        'It needs about ${sizeGb.toStringAsFixed(1)} GB of memory',
+        'It needs about ${loadedGb.toStringAsFixed(1)} GB of memory',
         memory == null ? '.' : ', and this device has ${memory.round()} GB.',
         ' The app may close or become very slow.',
       ].join(),
@@ -333,10 +391,7 @@ class ModelController extends GetxController {
             filename: name,
             url: 'local',
             sizeGb: sizeGb,
-            minRamGb: 0,
-            label: 'CUSTOM',
-            badge: '',
-            systemPrompt: '',
+            isCustom: true,
           );
           _manager.addCustomModel(customModel);
         }
@@ -407,10 +462,7 @@ class ModelController extends GetxController {
             filename: fileName,
             url: 'local',
             sizeGb: sizeGb,
-            minRamGb: 0,
-            label: 'CUSTOM',
-            badge: '',
-            systemPrompt: '',
+            isCustom: true,
           );
           _manager.addCustomModel(customModel);
         }
@@ -490,9 +542,7 @@ class ModelController extends GetxController {
       url: url,
       sizeGb: sizeGb,
       minRamGb: minRam,
-      label: 'CUSTOM',
-      badge: '',
-      systemPrompt: '',
+      isCustom: true,
     );
 
     _manager.addCustomModel(model);

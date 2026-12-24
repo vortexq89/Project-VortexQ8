@@ -39,14 +39,10 @@ class _ModelsScreenState extends State<ModelsScreen> {
             for (final model in _manager.catalog)
               if (!_manager.isModelDownloaded(model)) model,
           ];
-          final memory = _models.memoryGb;
-          final suggestions = memory == null
+          final device = _models.device.value;
+          final suggestions = device == null
               ? <ModelPurpose, AiModelInfo>{}
-              : suggestModels(
-                  _manager.catalog,
-                  memory,
-                  isPhone: ModelController.isPhone,
-                );
+              : suggestModels(_manager.catalog, device);
           suggestions.removeWhere((_, model) => !others.contains(model));
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -57,9 +53,12 @@ class _ModelsScreenState extends State<ModelsScreen> {
                 const SizedBox(height: 36),
               ],
               if (suggestions.isNotEmpty) ...[
-                SectionTitle(
-                  'Best for this device, with ${memory!.round()} GB of memory',
+                const SectionTitle('Best for this device'),
+                Text(
+                  _describe(device!),
+                  style: TextStyle(color: context.c.muted),
                 ),
+                const SizedBox(height: 12),
                 for (final MapEntry(key: model, value: uses) in _merge(
                   suggestions,
                 ).entries)
@@ -77,6 +76,14 @@ class _ModelsScreenState extends State<ModelsScreen> {
         }),
       ],
     );
+  }
+
+  static String _describe(Device device) {
+    final memory = '${device.memoryGb.round()} GB of memory';
+    return device.graphicsGb < 3.5
+        ? 'It has $memory.'
+        : 'It has $memory, and a graphics card with '
+              '${device.graphicsGb.round()} GB.';
   }
 
   /// One entry for each model, with everything it is suggested for.
@@ -105,10 +112,7 @@ class _ModelsScreenState extends State<ModelsScreen> {
         filename: filename,
         url: 'local',
         sizeGb: 0,
-        minRamGb: 0,
-        label: 'CUSTOM',
-        badge: '',
-        systemPrompt: '',
+        isCustom: true,
       );
 
   Widget _filters() {

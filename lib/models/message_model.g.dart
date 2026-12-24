@@ -28,13 +28,15 @@ class MessageModelAdapter extends TypeAdapter<MessageModel> {
       error: fields[6] as String?,
       tokensPerSecond: fields[7] as double?,
       isCut: fields[8] == null ? false : fields[8] as bool,
+      thoughts: fields[9] == null ? '' : fields[9] as String,
+      secondsOfThought: fields[10] == null ? 0 : fields[10] as int,
     );
   }
 
   @override
   void write(BinaryWriter writer, MessageModel obj) {
     writer
-      ..writeByte(9)
+      ..writeByte(11)
       ..writeByte(0)
       ..write(obj.role)
       ..writeByte(1)
@@ -52,7 +54,11 @@ class MessageModelAdapter extends TypeAdapter<MessageModel> {
       ..writeByte(7)
       ..write(obj.tokensPerSecond)
       ..writeByte(8)
-      ..write(obj.isCut);
+      ..write(obj.isCut)
+      ..writeByte(9)
+      ..write(obj.thoughts)
+      ..writeByte(10)
+      ..write(obj.secondsOfThought);
   }
 
   @override

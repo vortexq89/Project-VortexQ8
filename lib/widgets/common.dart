@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/app_theme.dart';
 
@@ -45,6 +46,20 @@ String errorText(Object error) {
 Future<void> copyText(String text, String message) async {
   await Clipboard.setData(ClipboardData(text: text));
   notify(message);
+}
+
+/// Opens a web address in the browser. Other kinds of links do nothing, since
+/// a model could write one that starts another program.
+Future<void> openLink(String? address) async {
+  final link = Uri.tryParse(address ?? '');
+  if (link == null ||
+      !const ['http', 'https', 'mailto'].contains(link.scheme)) {
+    return;
+  }
+  try {
+    if (await launchUrl(link, mode: LaunchMode.externalApplication)) return;
+  } catch (_) {}
+  await copyText(link.toString(), 'No browser opened. The link is copied.');
 }
 
 /// Asks before something that matters. Closing the question means no.
@@ -281,6 +296,88 @@ class SettingRow extends StatelessWidget {
   }
 }
 
+/// A line of a list: a title with a text below it, and a control at the right.
+class ListRow extends StatelessWidget {
+  final String title;
+
+  /// A short note next to the title.
+  final String? label;
+  final String description;
+  final bool isFaint;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  const ListRow({
+    super.key,
+    required this.title,
+    this.label,
+    required this.description,
+    this.isFaint = false,
+    this.onTap,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colours = context.c;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colours.line)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: isFaint ? colours.faint : null,
+                          ),
+                        ),
+                        if (label case final label?)
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: colours.faint,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: isFaint ? colours.faint : colours.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 16), trailing!],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A short state, such as "Loaded", with a dot in its colour.
 class StatusLabel extends StatelessWidget {
   final String text;
@@ -361,3 +458,7 @@ class CopyField extends StatelessWidget {
     );
   }
 }
+
+/// A number such as 62431, written as 62,431.
+String groupedDigits(int number) =>
+    '$number'.replaceAllMapped(RegExp(r'(?<=\d)(?=(?:\d{3})+$)'), (_) => ',');

@@ -1,438 +1,738 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
+
+import 'knowledge_index.dart';
+import 'knowledge_question.dart';
+import 'knowledge_words.dart';
+
+/// An index to search, which may be a part of another file.
+class KnowledgeFile {
+  final String path;
+  final int offset;
+  final int? length;
+
+  /// The documents in it that are switched off, by their place in the index.
+  final Set<int> leftOut;
+
+  /// The documents that likely have the best answer.
+  final Set<int> preferred;
+
+  const KnowledgeFile(
+    this.path, {
+    this.offset = 0,
+    this.length,
+    this.leftOut = const {},
+    this.preferred = const {},
+  });
+
+  KnowledgeIndex open() =>
+      KnowledgeIndex.open(path, offset: offset, length: length);
+}
 
 /// A part of a document that may help to answer a question.
 class KnowledgePassage {
   final String document;
 
-  /// The headings above the passage, such as `Persistence › Services`.
+  /// Who wrote the page, such as `Python`, or empty for the user's own files.
+  final String source;
+
+  /// The title and the headings above the passage, such as
+  /// `Persistence › Services`.
   final String section;
   final String text;
 
+  /// Where its page is, for [readKnowledgePage].
+  final KnowledgeFile file;
+  final int page;
+
   const KnowledgePassage({
     required this.document,
+    required this.source,
     required this.section,
     required this.text,
+    required this.file,
+    required this.page,
   });
 }
 
-/// Passages end at the first blank line after this many bytes.
-const _passageBytes = 800;
-const _maxPassageBytes = 1600;
+/// The whole page that has a [passage], without its title.
+String readKnowledgePage(KnowledgePassage passage) {
+  final index = passage.file.open();
+  try {
+    final end = passage.page + index.pageLength(passage.page);
+    final (_, start) = index.headingsOf(passage.page);
+    return utf8.decode(
+      index.text(start, index.rangeOf(end - 1).$2),
+      allowMalformed: true,
+    );
+  } finally {
+    index.close();
+  }
+}
 
-/// How much of the question a passage must cover, counting rare words more.
+/// Finds up to [count] pages in [files] for someone who looks for [words].
+List<KnowledgePassage> browseKnowledge(
+  List<KnowledgeFile> files,
+  String words, {
+  int count = 30,
+}) {
+  final question = KnowledgeQuestion.forWords(words);
+  if (question.words.isEmpty) return const [];
+  final search = _Search(files);
+  try {
+    return search.browse(question, count);
+  } finally {
+    search.close();
+  }
+}
+
+/// Finds the passages in [files] that fit [question] best, with [bytes] of text
+/// in all, or none when nothing fits well. The questions [earlier] in the chat
+/// help when this one is only understood together with them. When the chat
+/// [hasFiles], a question is often only about them.
 ///
-/// Questions with only one or two words must be covered completely.
-const _minCoverage = 0.5;
-
-/// A file with more passages than this has the words of almost any question
-/// somewhere, so a passage has to be about them there: its score must be this
-/// many times the weight of the question, or more for one or two words.
-const _largeFile = 1000;
-const _minFit = 1.1;
-const _minFitOfFewWords = 1.4;
-
-/// A question with fewer words about its subject is looked up together with the
-/// question before it, because "How do I remove it?" is about something that
-/// was named earlier.
-const _fewWords = 3;
-
-/// Long questions also describe the situation, and no passage is about all of
-/// that. It is enough when a passage covers as much as in a question with this
-/// many words.
-const _manyWords = 5;
-
-/// More words than this are not looked up. They would take a lot of memory.
-const _maxWords = 32;
-
-/// Common words that say little about the subject of a question.
-final _commonWords = {
-  for (final word
-      in 'a about all also am an and any anything are as at be been between but '
-              'could did do does doing don else even every explain for from '
-              'get give good had has have hello help here hey hi how i if in '
-              'into is it its just know let like look lot made make many me '
-              'mean more most much my need no not now of off ok on one only or '
-              'other our out over please re same say see should show so some '
-              'something tell than thank thanks that the their them then there '
-              'these they thing this those to today too up us use used using ve '
-              'very want was way we were what when where which while who why '
-              'will with work would write yes you your '
-              // How to answer, rather than what about.
-              'again another answer arabic brief briefly bullet chinese '
-              'continue detail detailed english exactly example five four '
-              'french german hindi italian japanese korean longer paragraph '
-              'portuguese question reply rewrite russian sentence short '
-              'shorter shortly simpler simply spanish stopped sure three '
-              'translate translation turkish two'
-          .split(' '))
-    _hashWord(utf8.encode(word)),
-};
-
-/// Words about a file that the user attached and what to do with it, as in
-/// "What is the main point of this text?". They only look like a subject.
-final _wordsAboutFiles = {
-  for (final word
-      in 'abstract article attached attachment author book bug change chapter '
-              'check code comment conclusion content convert correct correctly '
-              'date describe description document edit email error extract fact '
-              'feedback file find finding first fix formal friendly function '
-              'gist grammar headline idea identify image important improve '
-              'improvement issue language last letter line list '
-              'main mean meaning mention mentioned message method mistake name '
-              'note number opinion optimise optimize outline overview page '
-              'paper part pdf phrase picture point polite problem professional '
-              'program quote read refactor report review script second section '
-              'source spelling statement story style subject suggest '
-              'suggestion summarise summarize summary table takeaway test text '
-              'think third title tldr tone topic typo understand unit version '
-              'word wording written wrong wrote'
-          .split(' '))
-    _hashWord(utf8.encode(word)),
-};
-
-/// How names in code are often written, such as `CreateFile` or `ntdll_32`.
-final _nameInCode = RegExp(r'[a-z][A-Z]|[A-Za-z]\d|\w_\w');
-
-/// Words that point to something said before.
-final _pointers = {
-  for (final word in 'it its one ones that them these they this those'.split(
-    ' ',
-  ))
-    _hashWord(utf8.encode(word)),
-};
-
-/// Words that often do, as in "And in Python?" or "Explain the last step".
-final _links = {
-  for (final word in 'also and but instead so the then'.split(' '))
-    _hashWord(utf8.encode(word)),
-};
-
-/// Finds the [count] passages in the text files at [paths] that fit
-/// [question] best, or none when nothing fits well. The questions [earlier] in
-/// the chat help when this one is only understood together with them. When the
-/// chat [hasFiles], a question is often only about them.
-///
-/// Every search reads the files, which takes a moment but needs no index and
-/// keeps no text in memory. It blocks, so run it in another isolate.
+/// Like the functions below, it reads files and blocks, so run it in another
+/// isolate.
 List<KnowledgePassage> searchKnowledge(
-  List<String> paths,
+  List<KnowledgeFile> files,
   String question, {
   List<String> earlier = const [],
   bool hasFiles = false,
-  int count = 3,
+  int bytes = 3600,
 }) {
-  final terms = <int, int>{};
-  final others = <int>{};
-  void addWords(String text) => _forEachWord(utf8.encode(text), (hash, _) {
-    if (_commonWords.contains(hash)) {
-      others.add(hash);
-    } else if (hasFiles && _wordsAboutFiles.contains(hash)) {
-      return;
-    } else if (terms.length < _maxWords) {
-      terms.putIfAbsent(hash, () => terms.length);
+  final readings = KnowledgeQuestion.readings(
+    question,
+    earlier: earlier,
+    hasFiles: hasFiles,
+  );
+  if (readings.isEmpty || bytes <= 0) return const [];
+  final search = _Search(files);
+  try {
+    for (final reading in readings) {
+      final found = search.run(reading, bytes);
+      if (reading.compared.isNotEmpty && !search.hasAllInTitle) {
+        // A page about each of them helps more than one that names both.
+        final parts = [
+          for (final part in reading.compared)
+            search.run(part, bytes ~/ reading.compared.length),
+        ];
+        if (parts.every((part) => part.isNotEmpty)) {
+          return [for (final part in parts) ...part];
+        }
+      }
+      if (found.isNotEmpty) return found;
     }
-  });
-
-  addWords(question);
-  final ownTerms = terms.length;
-  if (ownTerms == 0 || count <= 0) return const [];
-  final pointsBack = others.any(_pointers.contains);
-  final mayPointBack = others.any(_links.contains);
-  for (final text in earlier.reversed) {
-    if (terms.length >= _fewWords) break;
-    addWords(text);
+    return const [];
+  } finally {
+    search.close();
   }
-
-  // One word is rarely a subject in a chat about a file, as in "Is it safe?"
-  final fewest = hasFiles && !question.contains(_nameInCode) ? 2 : 1;
-  final termCounts = {
-    if (!pointsBack && !mayPointBack) ownTerms,
-    terms.length,
-    if (!pointsBack) ownTerms,
-  }..removeWhere((termCount) => termCount < fewest);
-  if (termCounts.isEmpty) return const [];
-
-  final scan = _Scan(terms);
-  for (final (i, path) in paths.indexed) {
-    scan.read(i, File(path).readAsBytesSync());
-  }
-  for (final termCount in termCounts) {
-    final found = scan.best(count, termCount);
-    if (found.isNotEmpty) {
-      return [for (final match in found) _load(paths[match.file], match)];
-    }
-  }
-  return const [];
 }
 
-KnowledgePassage _load(String path, _Match match) {
-  final file = File(path).openSync();
-  try {
-    String read((int, int) range) {
-      file.setPositionSync(range.$1);
-      return utf8.decode(
-        file.readSync(range.$2 - range.$1),
-        allowMalformed: true,
+/// Only so many passages are read to compare them closely.
+const _candidates = 64;
+
+/// A file with more passages than this has the words of almost any question
+/// somewhere, so a passage must also be about them.
+const _largeFile = 1000;
+
+/// Shorter ones are mostly the end of a table or a list of links.
+const _fewestWords = 12;
+
+/// A passage grows up to this size with the text around it.
+const _longestExtract = 2400;
+
+/// A passage in one of the files.
+class _Candidate {
+  final int file;
+  final int passage;
+
+  /// How well its words fit, without reading it.
+  final double score;
+
+  /// How each word of the question is used, see [WordPlaces.uses].
+  final List<int> uses;
+
+  /// The words of the question that are its whole title.
+  final _Run? title;
+
+  _Candidate(this.file, this.passage, this.score, this.uses, [this.title]);
+
+  double total = 0;
+  bool fits = false;
+}
+
+/// Words of the question that follow each other.
+class _Run {
+  final double weight;
+
+  /// Whether it has a name of something in code.
+  final bool isCode;
+
+  const _Run(this.weight, {required this.isCode});
+}
+
+class _Search {
+  final List<KnowledgeFile> files;
+  final List<KnowledgeIndex> indexes;
+  late final passages = indexes.fold(0, (sum, index) => sum + index.passages);
+  late final averageWords =
+      indexes.fold(0, (sum, index) => sum + index.words) / max(1, passages);
+
+  _Search(this.files) : indexes = [for (final file in files) file.open()];
+
+  void close() {
+    for (final index in indexes) {
+      index.close();
+    }
+  }
+
+  final _places = <int, List<WordPlaces?>>{};
+
+  /// Where a word is used in each file.
+  List<WordPlaces?> _find(int hash) =>
+      _places[hash] ??= [for (final index in indexes) index.find(hash)];
+
+  int _count(int hash) => _find(
+    hash,
+  ).fold(0, (sum, places) => sum + (places?.passages.length ?? 0));
+
+  /// Rare words say more.
+  double _weight(int count) =>
+      log(1 + (passages - count + 0.5) / (count + 0.5));
+
+  /// Whether the best passage of the last run has all subjects of the question
+  /// in the headings above it.
+  bool hasAllInTitle = false;
+
+  List<KnowledgePassage> run(KnowledgeQuestion question, int bytes) {
+    final (terms, ranked) = _ranked(question);
+    final best = ranked.where((candidate) => candidate.fits).toList();
+    hasAllInTitle =
+        best.isNotEmpty &&
+        terms.indexed.every(
+          (term) =>
+              !term.$2.word.isSubject ||
+              best.first.uses[term.$1] & (inTitle | inHeading) != 0,
+        );
+    return _load(best, bytes);
+  }
+
+  /// The best passage of each page, also of those that only fit a little.
+  List<KnowledgePassage> browse(KnowledgeQuestion question, int count) {
+    final (_, ranked) = _ranked(question);
+    final pages = <(int, int), _Extract>{};
+    for (final candidate in ranked) {
+      final index = indexes[candidate.file];
+      final page = index.pageOf(candidate.passage);
+      pages.putIfAbsent((
+        candidate.file,
+        page,
+      ), () => _Extract(candidate.file, page, candidate.passage, 0));
+      if (pages.length == count) break;
+    }
+    return [for (final extract in pages.values) _read(extract)];
+  }
+
+  /// The words of the question, and the passages that may answer it, with the
+  /// best one first.
+  (List<_Term>, List<_Candidate>) _ranked(KnowledgeQuestion question) {
+    if (passages == 0) return (const [], const []);
+    final terms = [for (final word in question.words) _termOf(word)];
+    final runs = _runsOf(terms);
+    final found = [
+      for (var i = 0; i < files.length; i++) ..._rank(i, terms, runs),
+    ];
+    for (final candidate in found) {
+      _compare(candidate, terms, question);
+    }
+    return (terms, found..sort((a, b) => b.total.compareTo(a.total)));
+  }
+
+  /// The parts of the question that may be the title of a page, such as
+  /// `french revolution`, by their [titleSums].
+  static Map<int, _Run> _runsOf(List<_Term> terms) {
+    final result = <int, _Run>{};
+    for (var i = 0; i < terms.length; i++) {
+      var sums = {0};
+      var weight = 0.0;
+      for (var j = i; j < terms.length && j < i + 6; j++) {
+        final word = terms[j].word;
+        if (j > i && word.position > terms[j - 1].word.position + 3) break;
+        sums = {
+          for (final sum in sums) ...[
+            (sum + word.hash) & 0xFFFFFFFF,
+            if (word.longForm.isNotEmpty)
+              word.longForm.fold(sum, (a, b) => (a + b) & 0xFFFFFFFF),
+          ],
+          if (j == i + 1 && word.joined != 0) word.joined,
+        };
+        weight += terms[j].score;
+        if (!terms.sublist(i, j + 1).any((term) => term.word.isSubject)) {
+          continue;
+        }
+        final run = _Run(
+          weight,
+          isCode: terms.sublist(i, j + 1).any((term) => term.word.isCode),
+        );
+        for (final sum in sums) {
+          final known = result[sum];
+          if (known == null || known.weight < weight) result[sum] = run;
+        }
+      }
+    }
+    return result;
+  }
+
+  _Term _termOf(QuestionWord word) {
+    if (word.isSubject && _count(word.hash) == 0) word = _corrected(word);
+    final places = [
+      for (var i = 0; i < files.length; i++)
+        [
+          _find(word.hash)[i] ?? _nowhere,
+          if (word.longForm.isNotEmpty)
+            _together([for (final hash in word.longForm) _find(hash)[i]]),
+          if (word.joined != 0) _find(word.joined)[i] ?? _nowhere,
+        ].reduce(_either),
+    ];
+    final count = places.fold(0, (sum, place) => sum + place.passages.length);
+    return _Term(word, places, _weight(count));
+  }
+
+  /// The word that is written almost like [word] and used most, for those who
+  /// mistype.
+  QuestionWord _corrected(QuestionWord word) {
+    final text = word.text;
+    if (text.length < 5 || !_onlyLetters.hasMatch(text)) return word;
+    if (word.longForm.isNotEmpty || _count(word.joined) > 0) return word;
+    var best = word.hash;
+    var bestCount = 2;
+    void consider(String other) {
+      final hash = hashWord(other);
+      final count = _count(hash);
+      if (count > bestCount) {
+        best = hash;
+        bestCount = count;
+      }
+    }
+
+    for (var i = 0; i <= text.length; i++) {
+      final before = text.substring(0, i);
+      final after = text.substring(i);
+      if (after.isNotEmpty) consider(before + after.substring(1));
+      if (after.length > 1) {
+        consider(before + after[1] + after[0] + after.substring(2));
+      }
+      for (var letter = 0x61; letter <= 0x7A; letter++) {
+        final other = String.fromCharCode(letter);
+        consider(before + other + after);
+        if (after.isNotEmpty) consider(before + other + after.substring(1));
+      }
+    }
+    return word.writtenAs(best);
+  }
+
+  static final _onlyLetters = RegExp(r'^[a-z]+$');
+  static final _nowhere = WordPlaces(Uint32List(0), Uint8List(0));
+
+  /// The passages that have all [words].
+  static WordPlaces _together(List<WordPlaces?> words) {
+    if (words.contains(null)) return _nowhere;
+    var result = words.first!;
+    for (final next in words.skip(1).nonNulls) {
+      final passages = <int>[];
+      final uses = <int>[];
+      var j = 0;
+      for (var i = 0; i < result.passages.length; i++) {
+        final passage = result.passages[i];
+        while (j < next.passages.length && next.passages[j] < passage) {
+          j++;
+        }
+        if (j == next.passages.length) break;
+        if (next.passages[j] != passage) continue;
+        final (a, b) = (result.uses[i], next.uses[j]);
+        passages.add(passage);
+        uses.add(a & b & 3 | min(a >> 2, b >> 2) << 2);
+      }
+      result = WordPlaces(
+        Uint32List.fromList(passages),
+        Uint8List.fromList(uses),
       );
     }
+    return result;
+  }
 
-    return KnowledgePassage(
-      document: documentName(path),
-      section: [
-        for (final heading in match.headings)
-          read(heading).replaceAll(RegExp(r'^#+\s*|[\s#]+$'), ''),
-      ].join(' › '),
-      text: read((match.start, match.end)).trim(),
+  /// The passages that have [a] or [b].
+  static WordPlaces _either(WordPlaces a, WordPlaces b) {
+    if (a.passages.isEmpty) return b;
+    if (b.passages.isEmpty) return a;
+    final passages = <int>[];
+    final uses = <int>[];
+    var i = 0;
+    var j = 0;
+    while (i < a.passages.length || j < b.passages.length) {
+      final left = i < a.passages.length ? a.passages[i] : 0xFFFFFFFF;
+      final right = j < b.passages.length ? b.passages[j] : 0xFFFFFFFF;
+      passages.add(min(left, right));
+      var use = 0;
+      if (left <= right) use = a.uses[i++];
+      if (right <= left) {
+        final other = b.uses[j++];
+        use = (use | other) & 3 | max(use >> 2, other >> 2) << 2;
+      }
+      uses.add(use);
+    }
+    return WordPlaces(Uint32List.fromList(passages), Uint8List.fromList(uses));
+  }
+
+  /// The passages of a file that have the most of the question, and the pages
+  /// that have a part of it as their title.
+  ///
+  /// Uses BM25, which favours rare words and short passages, and counts titles
+  /// and headings more.
+  Iterable<_Candidate> _rank(int file, List<_Term> terms, Map<int, _Run> runs) {
+    final index = indexes[file];
+    final scores = Float32List(index.passages);
+    final pages = index.pageNumbers;
+    final pageScores = Float32List(index.pages);
+    for (final term in terms) {
+      final places = term.places[file];
+      var lastPage = -1;
+      for (var i = 0; i < places.passages.length; i++) {
+        final passage = places.passages[i];
+        final use = places.uses[i];
+        final times =
+            timesUsed(use) +
+            (use & inTitle != 0 ? 3 : 0) +
+            (use & inHeading != 0 ? 2 : 0);
+        final length = 0.3 + 0.9 * index.lengthOf(passage) / averageWords;
+        scores[passage] += term.score * times * 2.2 / (times + length);
+        final page = pages[passage];
+        if (page != lastPage) {
+          lastPage = page;
+          pageScores[page] += term.score;
+        }
+      }
+    }
+    double scoreOf(int passage) =>
+        scores[passage] + 0.3 * pageScores[pages[passage]];
+
+    _Candidate candidate(int passage, [_Run? title]) => _Candidate(
+      file,
+      passage,
+      scoreOf(passage),
+      [for (final term in terms) term.places[file].useIn(passage)],
+      title,
     );
-  } finally {
-    file.closeSync();
-  }
-}
 
-/// The name of the file that the user added, which is stored with `.txt`.
-String documentName(String path) {
-  final name = path.split(Platform.pathSeparator).last;
-  return name.endsWith('.txt') ? name.substring(0, name.length - 4) : name;
-}
-
-/// A passage with at least one word of the question.
-class _Match {
-  final int file;
-  final int start;
-  final int end;
-  final int words;
-  final List<(int, int)> headings;
-
-  /// How often each word of the question is used.
-  final Uint16List counts;
-
-  _Match(
-    this.file,
-    this.start,
-    this.end,
-    this.words,
-    this.headings,
-    this.counts,
-  );
-}
-
-/// Splits files into passages and counts the words of the question in them.
-class _Scan {
-  final Map<int, int> terms;
-  final matches = <_Match>[];
-  final largeFiles = <int>{};
-  var passages = 0;
-  var totalWords = 0;
-
-  _Scan(this.terms);
-
-  void read(int file, Uint8List bytes) {
-    // The current heading of each level, with the question words it has.
-    final headings = List<((int, int), Uint16List)?>.filled(6, null);
-    var counts = Uint16List(terms.length);
-    var words = 0;
-    var start = 0;
-    var inCode = false;
-    final passagesBefore = passages;
-
-    void close(int end) {
-      if (words > 0) {
-        passages++;
-        totalWords += words;
-        for (final heading in headings.nonNulls) {
-          for (var i = 0; i < counts.length; i++) {
-            counts[i] += 2 * heading.$2[i];
-          }
-        }
-        if (counts.any((count) => count > 0)) {
-          matches.add(
-            _Match(file, start, end, words, [
-              for (final heading in headings.nonNulls) heading.$1,
-            ], counts),
-          );
-          counts = Uint16List(terms.length);
-        }
-      }
-      words = 0;
-      start = end;
-    }
-
-    var line = 0;
-    while (line < bytes.length) {
-      var end = bytes.indexOf(0x0A, line);
-      if (end < 0) end = bytes.length;
-
-      final fence = _fenceEnd(bytes, line, end);
-      if (fence > 0) {
-        // A fence that names a language always starts code, even when the
-        // fence before it was never closed.
-        inCode = !_isBlank(bytes, fence, end) || !inCode;
-      }
-      final level = inCode ? 0 : _headingLevel(bytes, line, end);
-      if (level > 0) {
-        close(line);
-        final found = Uint16List(terms.length);
-        _forEachWord(
-          bytes,
-          (hash, _) {
-            final term = terms[hash];
-            if (term != null) found[term]++;
-          },
-          line,
-          end,
+    final titled = <int, _Run>{};
+    index.pagesTitled(runs.keys.toSet()).forEach((passage, sum) {
+      titled[passage] = runs[sum]!;
+    });
+    final best = <int>[];
+    final bestScores = <double>[];
+    final leftOut = files[file].leftOut;
+    for (final (i, document) in index.documents.indexed) {
+      if (leftOut.contains(i)) {
+        titled.removeWhere(
+          (passage, _) =>
+              passage >= document.firstPassage && passage < document.endPassage,
         );
-        headings[level - 1] = ((line, end), found);
-        headings.fillRange(level, 6, null);
-        start = end;
-      } else {
-        final isBlank = _isBlank(bytes, line, end);
-        if (isBlank && line - start >= _passageBytes ||
-            words > 0 && end - start > _maxPassageBytes) {
-          close(line);
+        continue;
+      }
+      for (var p = document.firstPassage; p < document.endPassage; p++) {
+        if (scores[p] == 0) continue;
+        if (index.lengthOf(p) < _fewestWords && !index.startsPage(p)) continue;
+        final score = scoreOf(p);
+        if (best.length == _candidates && score <= bestScores.last) continue;
+        var at = best.length;
+        while (at > 0 && bestScores[at - 1] < score) {
+          at--;
         }
-        if (!isBlank) {
-          _forEachWord(
-            bytes,
-            (hash, wordEnd) {
-              words++;
-              final term = terms[hash];
-              if (term != null) counts[term]++;
-              // Some files have a whole chapter in one line.
-              if (wordEnd - start > _maxPassageBytes) close(wordEnd);
-            },
-            line,
-            end,
-          );
+        best.insert(at, p);
+        bestScores.insert(at, score);
+        if (best.length > _candidates) {
+          best.removeLast();
+          bestScores.removeLast();
         }
       }
-      line = end + 1;
     }
-    close(bytes.length);
-    if (passages - passagesBefore > _largeFile) largeFiles.add(file);
-  }
 
-  /// Ranks the matches with BM25, which favors rare words and short passages.
-  /// Only looks at the first [termCount] words.
-  List<_Match> best(int count, int termCount) {
-    if (matches.isEmpty) return const [];
-    final weights = [
-      for (var i = 0; i < termCount; i++)
-        () {
-          final found = matches.where((match) => match.counts[i] > 0).length;
-          return log(1 + (passages - found + 0.5) / (found + 0.5));
-        }(),
+    final bestTitled = titled.entries.toList()
+      ..sort((a, b) => b.value.weight.compareTo(a.value.weight));
+    return [
+      for (final passage in best)
+        candidate(passage, titled[index.pageOf(passage)]),
+      for (final MapEntry(key: passage, value: run) in bestTitled.take(
+        _candidates ~/ 2,
+      ))
+        if (!best.contains(passage)) candidate(passage, run),
     ];
-    final hasFewWords = termCount < _fewWords;
-    final weight =
-        weights.reduce((a, b) => a + b) * min(1, _manyWords / termCount);
-    final minCovered = (hasFewWords ? 0.99 : _minCoverage) * weight;
-    final minScore = (hasFewWords ? _minFitOfFewWords : _minFit) * weight;
-    final averageWords = totalWords / passages;
+  }
 
-    final scores = <(double, _Match)>[];
-    for (final match in matches) {
-      var score = 0.0;
-      var covered = 0.0;
-      final length = 0.3 + 0.9 * match.words / averageWords;
-      for (var i = 0; i < weights.length; i++) {
-        final used = match.counts[i];
-        if (used == 0) continue;
-        covered += weights[i];
-        score += weights[i] * used * 2.2 / (used + length);
+  /// Reads a passage to see how well its words fit together.
+  void _compare(
+    _Candidate candidate,
+    List<_Term> terms,
+    KnowledgeQuestion question,
+  ) {
+    final index = indexes[candidate.file];
+
+    // Where each word of the question is, counted in words
+    final positions = [for (final _ in terms) <int>[]];
+    var position = 0;
+    void look(List<int> text) => forEachWord(text, (hash, _, _) {
+      position++;
+      for (var t = 0; t < terms.length; t++) {
+        if (terms[t].word.matches(hash)) positions[t].add(position);
       }
-      if (covered >= minCovered &&
-          (score >= minScore || !largeFiles.contains(match.file))) {
-        scores.add((score, match));
+    });
+
+    final page = index.pageOf(candidate.passage);
+    final (source, title) = index.titleOf(page);
+    look(utf8.encode(title));
+    final titleEnd = position;
+    position += 20;
+    final (start, end) = index.rangeOf(candidate.passage);
+    look(index.text(start, end));
+
+    var all = 0.0;
+    var inTitle = 0.0;
+    for (final (t, term) in terms.indexed) {
+      all += term.score;
+      if (positions[t].any((position) => position <= titleEnd)) {
+        inTitle += term.score;
       }
     }
-    scores.sort((a, b) => b.$1.compareTo(a.$1));
-    return [for (final (_, match) in scores.take(count)) match];
-  }
-}
 
-int _hashWord(List<int> word) {
-  var result = 0;
-  _forEachWord(word, (hash, _) => result = hash);
-  return result;
-}
-
-/// Calls [onWord] with a hash of each word in UTF-8 text and where it ends.
-///
-/// Ignores the case of Latin letters, and an `s` at the end of longer words.
-void _forEachWord(
-  List<int> bytes,
-  void Function(int hash, int end) onWord, [
-  int start = 0,
-  int? end,
-]) {
-  const seed = 0x811C9DC5;
-  final stop = end ?? bytes.length;
-  var hash = seed;
-  var shorter = seed; // The hash without the last letter
-  var length = 0;
-  var last = 0;
-  var i = start;
-  while (i <= stop) {
-    var byte = i < stop ? bytes[i] : 0x20;
-    if (byte >= 0x41 && byte <= 0x5A) byte |= 0x20;
-    // Dashes, quotes and bullets are three bytes that start with E2 80.
-    final isPunctuation = byte == 0xE2 && i + 2 < stop && bytes[i + 1] == 0x80;
-    final isLetter =
-        !isPunctuation &&
-        (byte >= 0x61 && byte <= 0x7A ||
-            byte >= 0x30 && byte <= 0x39 ||
-            byte == 0x5F ||
-            byte >= 0x80);
-    if (isLetter) {
-      shorter = hash;
-      // The last two letters, to tell "class" from "files".
-      last = (last & 0xFF) << 8 | byte;
-      hash = ((hash ^ byte) * 0x01000193) & 0xFFFFFFFF;
-      length++;
-    } else if (length > 0) {
-      final isPlural = length > 3 && last & 0xFF == 0x73 && last >> 8 != 0x73;
-      onWord(isPlural ? shorter : hash, i);
-      hash = seed;
-      length = 0;
-      last = 0;
+    // Words that follow each other in the question should do so here.
+    var phrases = 0.0;
+    for (var t = 1; t < terms.length; t++) {
+      final gap = terms[t].word.position - terms[t - 1].word.position;
+      final isNear = positions[t].any(
+        (b) => positions[t - 1].any((a) => b >= a && b - a <= gap + 1),
+      );
+      if (isNear) phrases += min(terms[t].score, terms[t - 1].score);
     }
-    i += isPunctuation ? 3 : 1;
+
+    final run = candidate.title;
+    final titleFit = run != null ? 1.0 : _titleFit(title, terms);
+    if (run != null) inTitle = max(inTitle, run.weight);
+    final titleScore = inTitle * titleFit * titleFit;
+    final isStart = index.startsPage(candidate.passage);
+    // Long pages are mostly about well-known subjects.
+    final pageLength = index.pageLength(page);
+    final isPreferred = _isPreferred(candidate);
+    final isNarrow =
+        !isPreferred &&
+        index.documentOf(candidate.passage).narrowSources.contains(source);
+    candidate
+      ..total =
+          candidate.score +
+          0.5 * phrases +
+          titleScore +
+          (run != null ? 0.05 * all * log(1 + min(pageLength, 30)) : 0) +
+          (run != null && isStart && (question.asksWhatItIs || run.isCode)
+              ? 0.6 * run.weight
+              : 0)
+      ..total *= isPreferred
+          ? 1.2
+          : isNarrow
+          ? 0.7
+          : 1
+      ..fits =
+          run != null && run.isCode ||
+          _fits(
+            [
+              for (final (t, term) in terms.indexed)
+                if (term.word.isSubject) (term, candidate.uses[t]),
+            ],
+            title: titleScore / all,
+            phrases: phrases / all,
+            run: run?.weight ?? 0,
+            isLarge: index.passages > _largeFile,
+            isNarrow: isNarrow,
+          );
+  }
+
+  bool _isPreferred(_Candidate candidate) {
+    final preferred = files[candidate.file].preferred;
+    if (preferred.isEmpty) return false;
+    final index = indexes[candidate.file];
+    final document = index.documentOf(candidate.passage);
+    return preferred.contains(index.documents.indexOf(document));
+  }
+
+  /// How much of the words in [title] are in the question.
+  static double _titleFit(String title, List<_Term> terms) {
+    final words = <int>{};
+    final text = utf8.encode(title.split(' (').first);
+    bool isAsked(int hash) => terms.any((term) => term.word.matches(hash));
+    forEachWord(text, (hash, _, _) => words.add(hash));
+    words.removeAll(commonWords);
+    if (!words.any(isAsked)) {
+      // Such as TweenService
+      words.clear();
+      forEachPartOfNames(text, words.add);
+    }
+    if (words.isEmpty) return 0;
+    return words.where(isAsked).length / words.length;
+  }
+
+  /// Whether a passage is likely about the question, and does not have some of
+  /// its words by chance.
+  static bool _fits(
+    List<(_Term, int)> subjects, {
+    required double title,
+    required double phrases,
+    required double run,
+    required bool isLarge,
+    required bool isNarrow,
+  }) {
+    // In a heading or more than once
+    bool isUsed(int use) => use & (inTitle | inHeading) != 0 || use >> 2 > 1;
+    if (subjects.length == 1) {
+      final (term, use) = subjects.first;
+      return !isLarge || title > 0.5 || isUsed(use) && term.weight > 4.5;
+    }
+    var all = 0.0;
+    var found = 0.0;
+    var marked = 0.0;
+    var rarest = 0.0;
+    for (final (term, use) in subjects) {
+      all += term.weight;
+      if (use == 0) continue;
+      found += term.weight;
+      rarest = max(rarest, term.weight);
+      if (use & (inTitle | inHeading) != 0) marked += term.weight;
+    }
+    final share = found / all;
+    if (!isLarge) return share >= (subjects.length == 2 ? 0.99 : 0.5);
+    // Names in code are what a long question is about.
+    final names = subjects.where(
+      (subject) => subject.$1.word.isCode && subject.$1.weight > 6,
+    );
+    if (names.isNotEmpty &&
+        names.every(
+          (name) => isUsed(name.$2) || name.$2 != 0 && name.$1.weight > 9,
+        )) {
+      return true;
+    }
+    // The whole page is about a main part of the question.
+    final isLong = subjects.length > 2;
+    if (run >= 6 && run >= 0.45 * all) return true;
+    if (isLong && run >= 8 && share >= 0.35) return true;
+    if (share < 0.5) return false;
+    final strength =
+        0.6 * share + 0.4 * marked / all + 0.3 * title + 0.5 * phrases;
+    if (strength >= 0.75) return true;
+    // A long question has words that are in no answer. But several rare ones
+    // are seldom together by chance.
+    return isLong &&
+        (!isNarrow || marked >= 4.4) &&
+        rarest >= 4.4 &&
+        (strength >= 0.65 || strength >= 0.45 && found >= 14);
+  }
+
+  /// Reads the best passages, together with the text around them.
+  List<KnowledgePassage> _load(List<_Candidate> best, int bytes) {
+    final extracts = <_Extract>[];
+    var left = bytes;
+    for (final candidate in best) {
+      if (left < passageBytes ~/ 2) break;
+      if (candidate.total < 0.6 * best.first.total) break;
+      final index = indexes[candidate.file];
+      final passage = candidate.passage;
+      final page = index.pageOf(passage);
+      final samePage = extracts.where(
+        (extract) => extract.file == candidate.file && extract.page == page,
+      );
+      if (samePage.any((extract) => extract.has(passage))) continue;
+      final (start, end) = index.rangeOf(passage);
+      final beside = samePage
+          .where(
+            (extract) =>
+                (extract.end == passage || extract.first == passage + 1) &&
+                extract.bytes + end - start <= _longestExtract,
+          )
+          .firstOrNull;
+      if (beside != null) {
+        beside
+          ..first = min(beside.first, passage)
+          ..end = max(beside.end, passage + 1)
+          ..bytes += end - start;
+      } else if (samePage.length < 2) {
+        extracts.add(_Extract(candidate.file, page, passage, end - start));
+      } else {
+        continue;
+      }
+      left -= end - start;
+    }
+
+    // The text after a passage often goes on with the same.
+    for (final extract in extracts) {
+      final index = indexes[extract.file];
+      while (extract.end < index.passages && !index.startsPage(extract.end)) {
+        final (start, end) = index.rangeOf(extract.end);
+        if (end - start > left ||
+            extract.bytes + end - start > _longestExtract) {
+          break;
+        }
+        if (extracts.any(
+          (other) => other.file == extract.file && other.has(extract.end),
+        )) {
+          break;
+        }
+        extract
+          ..end += 1
+          ..bytes += end - start;
+        left -= end - start;
+      }
+    }
+
+    return [for (final extract in extracts) _read(extract)];
+  }
+
+  KnowledgePassage _read(_Extract extract) {
+    final index = indexes[extract.file];
+    final (source, title) = index.titleOf(extract.page);
+    final (headings, start) = index.headingsOf(extract.first);
+    final (_, end) = index.rangeOf(extract.end - 1);
+    return KnowledgePassage(
+      document: index.documentOf(extract.first).name,
+      source: source,
+      section: [if (title.isNotEmpty) title, ...headings].join(' › '),
+      text: utf8.decode(index.text(start, end), allowMalformed: true).trim(),
+      file: files[extract.file],
+      page: extract.page,
+    );
   }
 }
 
-bool _isBlank(Uint8List bytes, int start, int end) {
-  for (var i = start; i < end; i++) {
-    if (bytes[i] > 0x20) return false;
-  }
-  return true;
+/// Passages of a page that follow each other.
+class _Extract {
+  final int file;
+  final int page;
+  int first;
+  int end;
+  int bytes;
+
+  _Extract(this.file, this.page, this.first, this.bytes) : end = first + 1;
+
+  bool has(int passage) => passage >= first && passage < end;
 }
 
-/// Where the marks of a code fence such as ```` ```dart ```` end, or 0.
-int _fenceEnd(Uint8List bytes, int start, int end) {
-  while (start < end && bytes[start] == 0x20) {
-    start++;
-  }
-  final isFence =
-      end - start >= 3 &&
-      bytes[start] == 0x60 &&
-      bytes[start + 1] == 0x60 &&
-      bytes[start + 2] == 0x60;
-  return isFence ? start + 3 : 0;
-}
+class _Term {
+  final QuestionWord word;
 
-/// The level of a Markdown heading such as `## Title`, or 0 for other lines.
-int _headingLevel(Uint8List bytes, int start, int end) {
-  var level = 0;
-  while (start + level < end && bytes[start + level] == 0x23) {
-    level++;
-  }
-  final isHeading =
-      level >= 1 &&
-      level <= 6 &&
-      start + level < end &&
-      bytes[start + level] == 0x20;
-  return isHeading ? level : 0;
+  /// Where the word is, or another way to write it, in each file.
+  final List<WordPlaces> places;
+
+  /// Rare words say more.
+  final double weight;
+
+  const _Term(this.word, this.places, this.weight);
+
+  /// What the word adds to the score of a passage.
+  double get score => word.isSubject ? weight : 0.3 * weight;
 }

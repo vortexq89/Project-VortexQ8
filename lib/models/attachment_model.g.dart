@@ -22,13 +22,14 @@ class AttachmentModelAdapter extends TypeAdapter<AttachmentModel> {
       fullLength: fields[2] as int?,
       usedLength: fields[3] as int?,
       isPassage: fields[4] == null ? false : fields[4] as bool,
+      isSkill: fields[5] == null ? false : fields[5] as bool,
     );
   }
 
   @override
   void write(BinaryWriter writer, AttachmentModel obj) {
     writer
-      ..writeByte(5)
+      ..writeByte(6)
       ..writeByte(0)
       ..write(obj.name)
       ..writeByte(1)
@@ -38,7 +39,9 @@ class AttachmentModelAdapter extends TypeAdapter<AttachmentModel> {
       ..writeByte(3)
       ..write(obj.usedLength)
       ..writeByte(4)
-      ..write(obj.isPassage);
+      ..write(obj.isPassage)
+      ..writeByte(5)
+      ..write(obj.isSkill);
   }
 
   @override

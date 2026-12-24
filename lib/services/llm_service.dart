@@ -63,6 +63,21 @@ class LlmService extends GetxService {
   /// found none that it can use. The processor does the work then.
   final isGraphicsMissing = false.obs;
 
+  /// The graphics card that has a part of the model, or empty when the
+  /// processor does all the work.
+  final graphicsName = ''.obs;
+
+  /// Whether the loaded model can think before it answers.
+  final canThink = false.obs;
+
+  /// How many tokens the loaded model reads and writes in a second, or 0 when
+  /// it did not do much yet.
+  double readingSpeed = 0;
+  double writingSpeed = 0;
+
+  /// How long the tokens of this model are, as far as its answers show.
+  double _lettersPerToken = 4;
+
   /// Context lengths offered in the settings.
   static const contextLengthOptions = [2048, 4096, 8192, 16384, 32768];
 
@@ -72,11 +87,20 @@ class LlmService extends GetxService {
 
   /// Context length used when the user has not chosen one. A longer one needs
   /// more memory.
-  static final int automaticContextLength = Platform.isAndroid || Platform.isIOS
-      ? 2048
-      : (readDeviceMemoryGb() ?? 0) >= 12
+  static final int automaticContextLength = contextLengthFor(
+    readDeviceMemoryGb() ?? 0,
+  );
+
+  /// The context length for a device with [memoryGb] of memory. Devices report
+  /// a little less than they are sold with.
+  @visibleForTesting
+  static int contextLengthFor(double memoryGb) => memoryGb >= 22
+      ? 16384
+      : memoryGb >= 11
       ? 8192
-      : 4096;
+      : memoryGb >= 5
+      ? 4096
+      : 2048;
 
   /// Resolves the [requested] context length, where 0 means automatic, without
   /// going past what the model was trained for ([modelLimit]).
@@ -263,56 +287,52 @@ class LlmService extends GetxService {
         return;
       }
 
-      // Map the string backend to GpuBackend enum
       final storage = Get.find<ChatStorageService>();
       final contextSetting = storage.contextLength;
       final contextSize = resolveContextLength(
         contextSetting,
         modelLimit: await readGgufContextLength(path),
       );
-      final parsedBackend = switch (storage.backendType) {
-        'vulkan' => GpuBackend.vulkan,
-        'opencl' => GpuBackend.opencl,
-        'metal' => GpuBackend.metal,
-        _ => GpuBackend.cpu,
-      };
-
-      // Read gpu layers
-      final userGpuLayers = storage.gpuLayers;
-
       final threads = threadsFor(Platform.numberOfProcessors);
-      final params = ModelParams(
-        contextSize: contextSize,
-        batchSize: _batchSize,
-        microBatchSize: _batchSize,
-        gpuLayers: userGpuLayers,
-        preferredBackend: parsedBackend,
-        numberOfThreads: threads,
-        numberOfThreadsBatch: threads,
-      );
-
-      log?.info(
-        'Backend=$parsedBackend, GPU layers=$userGpuLayers, ctx=$contextSize, threads=$threads',
-        source: 'LLM',
+      final params = await _place(
+        ModelParams(
+          contextSize: contextSize,
+          batchSize: _batchSize,
+          microBatchSize: _batchSize,
+          numberOfThreads: threads,
+          numberOfThreadsBatch: threads,
+        ),
+        storage,
       );
 
       // Running out of memory or a GPU driver fault closes the app without an
       // error, so leave a note that explains it at the next start.
-      await storage.setModelBeingLoaded(filename);
+      await storage.setModelBeingLoaded(
+        filename,
+        withGraphics: params.device != ComputeDevice.cpu,
+      );
       try {
-        await _engine!.loadModel(path, modelParams: params);
+        await _engine!.setModel(
+          LlamaModel(ModelSource.path(path)),
+          params: params,
+        );
       } finally {
         await storage.setModelBeingLoaded('');
       }
       progressTimer.cancel();
-      isGraphicsMissing.value =
-          parsedBackend != GpuBackend.cpu &&
-          userGpuLayers > 0 &&
-          await _engine!.getBackendName() == 'CPU';
-      if (isGraphicsMissing.value) {
-        log?.warn('No graphics chip found for $parsedBackend', source: 'LLM');
-      }
+      final report = await _engine!.getLoadReport();
+      if (report == null || report.gpuLayers == 0) graphicsName.value = '';
+      log?.info(
+        'Uses ${graphicsName.value.isEmpty ? 'the processor' : graphicsName.value}, '
+        'graphics layers=${report?.gpuLayers}, context=$contextSize, '
+        'threads=$threads',
+        source: 'LLM',
+      );
       _reader = await _readerFor(_engine!);
+      final metadata = await _engine!.getMetadata();
+      canThink.value = _thinkingTemplate.hasMatch(
+        metadata['tokenizer.chat_template'] ?? '',
+      );
 
       if (isCancelled()) {
         // User cancelled while loading — full cleanup
@@ -327,24 +347,166 @@ class LlmService extends GetxService {
       contextTokens.value = contextSize;
       loadedContextSetting.value = contextSetting;
       log?.info('Model loaded successfully: $filename', source: 'LLM');
+      unawaited(inLine(_warmUp));
 
       // Brief delay to show 100%
       await Future.delayed(const Duration(milliseconds: 300));
     } catch (e) {
+      final usedGpu = graphicsName.value.isNotEmpty;
       isLoaded.value = false;
       loadedModelPath.value = '';
       await _fullTeardown();
       log?.error('Model load failed: $e', source: 'LLM');
-      throw Exception(
-        loadProblem(
-          '$e',
-          usesGpu: Get.find<ChatStorageService>().backendType != 'cpu',
-        ),
-      );
+      throw Exception(loadProblem('$e', usesGpu: usedGpu));
     } finally {
       progressTimer?.cancel();
       if (!isCancelled()) _resetLoadingState();
     }
+  }
+
+  /// Says in [params] where the model should run.
+  Future<ModelParams> _place(
+    ModelParams params,
+    ChatStorageService storage,
+  ) async {
+    final setting = storage.backendType;
+    final isAutomatic = setting == 'auto';
+    graphicsName.value = '';
+    isGraphicsMissing.value = false;
+    if (setting == 'cpu' || isAutomatic && Platform.isAndroid) {
+      return params.copyWith(device: ComputeDevice.cpu, gpuLayers: 0);
+    }
+
+    final takesAll =
+        isAutomatic || storage.gpuLayers >= ChatStorageService.allLayers;
+    params = params.copyWith(
+      gpuLayers: takesAll ? ModelParams.maxGpuLayers : storage.gpuLayers,
+    );
+    if (Platform.isMacOS || Platform.isIOS) {
+      graphicsName.value = 'Metal';
+      return params;
+    }
+    final backend = setting == 'opencl' ? GpuBackend.opencl : GpuBackend.vulkan;
+    final card = bestGraphicsCard(
+      await _engine!.listGpuDevices(probeBackends: [backend]),
+      isAutomatic: isAutomatic,
+    );
+    if (card == null) {
+      isGraphicsMissing.value = !isAutomatic;
+      return params.copyWith(device: ComputeDevice.cpu, gpuLayers: 0);
+    }
+    graphicsName.value = card.description;
+    return params.copyWith(
+      preferredBackend: backend,
+      gpuDevices: [card.mainGpu],
+      // The engine puts as many layers on the card as fit. Other programs need
+      // a little of its memory too.
+      gpuMemoryFit: takesAll && !Platform.isAndroid
+          ? const GpuMemoryFit(marginBytes: 700 * 1024 * 1024)
+          : null,
+    );
+  }
+
+  /// The card to use of the ones that the engine found. By itself the app only
+  /// takes a real card with some memory. A chip that is a part of the processor
+  /// is seldom faster than the processor, and its driver often has faults.
+  @visibleForTesting
+  static GpuDeviceInfo? bestGraphicsCard(
+    List<GpuDeviceInfo> cards, {
+    required bool isAutomatic,
+  }) {
+    final usable = [
+      for (final card in cards)
+        if (!isAutomatic ||
+            card.type == GpuDeviceType.discreteGpu &&
+                card.memoryTotalBytes >= 3.5 * bytesPerGb)
+          card,
+    ];
+    if (usable.isEmpty) return null;
+    return usable.reduce(
+      (a, b) => b.memoryTotalBytes > a.memoryTotalBytes ? b : a,
+    );
+  }
+
+  static final _thinkingTemplate = RegExp(
+    r'think|reasoning|<\|channel',
+    caseSensitive: false,
+  );
+
+  /// The [instructions] of a chat, with the date. A model only knows the time
+  /// that it was made in.
+  static String instructionsFor(String instructions, {DateTime? now}) {
+    if (instructions.trim().isEmpty) return '';
+    const days = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
+      'Sunday',
+    ];
+    const months = [
+      'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+      'August', 'September', 'October', 'November', 'December',
+    ];
+    final today = now ?? DateTime.now();
+    return '$instructions\n\nToday is ${days[today.weekday - 1]}, '
+        '${months[today.month - 1]} ${today.day}, ${today.year}.';
+  }
+
+  /// Lets the model read the instructions that new chats start with, and write
+  /// a few words. The first answer starts sooner then, and it shows how fast
+  /// the model is on this device.
+  Future<void> _warmUp() async {
+    final engine = _engine;
+    if (engine == null) return;
+    try {
+      final instructions = instructionsFor(
+        Get.find<ChatStorageService>().globalSystemPrompt,
+      );
+      final prompt = await engine.chatTemplate(
+        [
+          if (instructions.isNotEmpty)
+            LlamaChatMessage.fromText(
+              role: LlamaChatRole.system,
+              text: instructions,
+            ),
+          LlamaChatMessage.fromText(role: LlamaChatRole.user, text: 'Hello'),
+        ],
+        toolChoice: ToolChoice.none,
+        enableThinking: false,
+      );
+      await engine
+          .generate(
+            prompt.prompt,
+            params: const GenerationParams(maxTokens: 8, ignoreEos: true),
+          )
+          .drain<void>();
+      await _measure(engine);
+    } catch (_) {
+      // It was unloaded, or it is a model without chats.
+    }
+  }
+
+  /// Notes how fast the model did what it was asked for last.
+  Future<void> _measure(LlamaEngine engine) async {
+    final times = await engine.getPerformanceContext();
+    if (times == null) return;
+    if (times.promptEvalTokens >= 32 && times.promptEvalMs > 0) {
+      readingSpeed = times.promptEvalTokens * 1000 / times.promptEvalMs;
+    }
+    if (times.evalTokens >= 6 && times.evalMs > 0) {
+      writingSpeed = times.evalTokens * 1000 / times.evalMs;
+    }
+  }
+
+  /// How many tokens the model may think before an answer, for a [setting] of
+  /// `auto`, `on` or `off`.
+  ///
+  /// The automatic setting keeps the wait short. A slow model would not get far
+  /// in that time, and thoughts that end too early help nobody.
+  int roomToThink(String setting) {
+    if (!canThink.value || setting == 'off') return 0;
+    final room = contextTokens.value ~/ 3;
+    if (setting == 'on') return room;
+    final tokens = (writingSpeed * 25).round();
+    return tokens < 500 ? 0 : min(tokens, room);
   }
 
   /// Says what a failed load means. Only the log has the words of the engine.
@@ -355,7 +517,7 @@ class LlmService extends GetxService {
           'Choose a shorter one in Settings.';
     }
     // The part that uses the processor did not start either.
-    if (error.contains('registeredBackends=[]')) {
+    if (error.contains('devices=[]')) {
       return Platform.isLinux
           ? 'Your system is missing a library that it needs. Install '
                 '"libgomp1" (on Fedora "libgomp") with your package manager, '
@@ -505,12 +667,15 @@ class LlmService extends GetxService {
     }
   }
 
-  static Future<QuestionReader> _readerFor(LlamaEngine engine) async {
+  Future<QuestionReader> _readerFor(LlamaEngine engine) async {
     final metadata = await engine.getMetadata();
     return QuestionReader(
-      (text) => engine
-          .generate(text, params: const GenerationParams(maxTokens: 0))
-          .drain(),
+      (text) async {
+        await engine
+            .generate(text, params: const GenerationParams(maxTokens: 0))
+            .drain<void>();
+        await _measure(engine);
+      },
       // Mamba, RWKV and the models that are partly like them
       canForget: !metadata.keys.any(
         RegExp(r'\.(ssm|wkv|shortconv)\.').hasMatch,
@@ -518,13 +683,16 @@ class LlmService extends GetxService {
     );
   }
 
-  /// Streams the answer to a chat, without the model's private reasoning.
+  /// Streams the answer to a chat. What the model thinks before it answers,
+  /// with up to [roomToThink] tokens, goes to [onThought].
   ///
   /// [messages] is a list of {role, content} maps.
   Stream<String> generate({
     required List<Map<String, String>> messages,
     String? systemPrompt,
     double temperature = 0.7,
+    int roomToThink = 0,
+    void Function(String text)? onThought,
   }) {
     final answer = generateChatCompletion(
       messages: [
@@ -549,7 +717,10 @@ class LlmService extends GetxService {
         temp: temperature,
         topP: 0.95,
         minP: 0.05,
+        penalty: 1.05,
       ),
+      roomToThink: roomToThink,
+      onThought: onThought,
     );
     return untilStopPattern(withoutThoughts(answer));
   }
@@ -612,6 +783,8 @@ class LlmService extends GetxService {
     GenerationParams params = const GenerationParams(),
     List<FunctionTool> tools = const [],
     bool mustCall = false,
+    int roomToThink = 0,
+    void Function(String text)? onThought,
   }) async* {
     if (_engine == null || !isLoaded.value) {
       throw StateError('No model loaded. Call loadModel() first.');
@@ -623,8 +796,26 @@ class LlmService extends GetxService {
     isGenerating.value = true;
     tokensPerSecond.value = 0.0;
     lastAnswerWasCut.value = false;
-    // Starts with the first token, since reading the question is not writing.
+    // Starts with the first piece, since reading the question is not writing.
     final writing = Stopwatch();
+    var letters = 0;
+    var firstLetters = 0;
+    void count(String piece) {
+      letters += piece.length;
+      if (!writing.isRunning) {
+        firstLetters = letters;
+        writing.start();
+      } else if (writing.elapsedMilliseconds > 200) {
+        // The engine only counts at the end, and a piece can have several
+        // tokens.
+        tokensPerSecond.value =
+            (letters - firstLetters) /
+            _lettersPerToken /
+            (writing.elapsedMilliseconds / 1000);
+      }
+    }
+
+    LlamaGenerationUsage? usage;
     var tokenCount = 0;
 
     try {
@@ -633,6 +824,12 @@ class LlmService extends GetxService {
         params,
         tools,
         mustCall,
+        roomToThink,
+        (thought) {
+          count(thought);
+          onThought?.call(thought);
+        },
+        (total) => usage = total,
       );
       yield '';
       await _reader.read(
@@ -643,21 +840,21 @@ class LlmService extends GetxService {
       if (_stopRequested) return;
       await for (final content in answer) {
         if (content.isEmpty) continue;
-
-        tokenCount++;
-        writing.start();
-        if (tokenCount > 1 && writing.elapsedMilliseconds > 0) {
-          tokensPerSecond.value =
-              (tokenCount - 1) / (writing.elapsedMilliseconds / 1000);
-        }
+        count(content);
         yield content;
       }
       writing.stop();
+      if (_engine case final engine?) await _measure(engine);
+      tokenCount =
+          usage?.completionTokens ?? (letters / _lettersPerToken).round();
+      if (tokenCount >= 16) {
+        _lettersPerToken = (letters / tokenCount).clamp(1, 8);
+        tokensPerSecond.value = writingSpeed;
+      }
       if (!_stopRequested) {
-        // Some tokens arrive together, so the count can be a little too low.
-        final used = lastPromptTokens + tokenCount * 1.02;
         lastAnswerWasCut.value =
-            tokenCount >= params.maxTokens || used >= contextTokens.value - 8;
+            tokenCount >= params.maxTokens ||
+            lastPromptTokens + tokenCount >= contextTokens.value - 8;
       }
     } finally {
       lastGenerationTokens.value = tokenCount;
@@ -674,6 +871,9 @@ class LlmService extends GetxService {
     GenerationParams params,
     List<FunctionTool> tools,
     bool mustCall,
+    int roomToThink,
+    void Function(String text) onThought,
+    void Function(LlamaGenerationUsage usage) onEnd,
   ) async {
     final engine = _engine!;
     // One token at a time, so that the answer appears evenly.
@@ -711,7 +911,7 @@ class LlmService extends GetxService {
     prompt ??= (await engine.chatTemplate(
       messages,
       toolChoice: ToolChoice.none,
-      enableThinking: false,
+      enableThinking: roomToThink > 0,
     )).prompt;
     lastPromptTokens = await engine.getTokenCount(prompt);
     if (lastPromptTokens >= contextTokens.value && contextTokens.value > 0) {
@@ -722,15 +922,27 @@ class LlmService extends GetxService {
       final answer = stopBeforeCancel(
         engine.create(
           messages,
-          params: params,
+          params: roomToThink > 0
+              ? params.copyWith(
+                  thinkingBudget: ThinkingBudget(
+                    maxTokens: roomToThink,
+                    forcedMessage: _endOfThoughts,
+                  ),
+                )
+              : params,
           toolChoice: ToolChoice.none,
-          enableThinking: false,
+          enableThinking: roomToThink > 0,
         ),
         engine.cancelGeneration,
       );
       return (
         prompt,
-        answer.map((chunk) => chunk.choices.firstOrNull?.delta.content ?? ''),
+        answer.map((chunk) {
+          // Some models think although nobody asked them to.
+          if (chunk.thinking.isNotEmpty) onThought(chunk.thinking);
+          if (chunk.usage case final usage?) onEnd(usage);
+          return chunk.text;
+        }),
       );
     }
     final answer = stopBeforeCancel(
@@ -748,6 +960,10 @@ class LlmService extends GetxService {
       withoutThoughts(start.isEmpty ? answer : _after(start, answer)),
     );
   }
+
+  /// The last thought of a model that has no more room to think.
+  static const _endOfThoughts =
+      '\n\nThat is enough thinking. I will write the answer now.\n';
 
   static bool _isAboutCalls(LlamaChatMessage message) => message.parts.any(
     (part) => part is LlamaToolCallContent || part is LlamaToolResultContent,
@@ -803,6 +1019,10 @@ class LlmService extends GetxService {
     loadedModelPath.value = '';
     contextTokens.value = 0;
     tokensPerSecond.value = 0.0;
+    canThink.value = false;
+    graphicsName.value = '';
+    readingSpeed = 0;
+    writingSpeed = 0;
   }
 
   /// Unload the current model and free memory.

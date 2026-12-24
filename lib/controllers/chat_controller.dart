@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
 import '../models/attachment_model.dart';
@@ -9,14 +11,17 @@ import '../models/message_model.dart';
 import '../services/attachment_fitter.dart';
 import '../services/attachment_reader.dart';
 import '../services/chat_storage_service.dart';
+import '../services/knowledge_question.dart';
 import '../services/knowledge_service.dart';
 import '../services/llm_service.dart';
+import '../services/skill_service.dart';
 import '../widgets/common.dart';
 
 class ChatController extends GetxController {
   final LlmService _llm = Get.find<LlmService>();
   final ChatStorageService _storage = Get.find<ChatStorageService>();
   final KnowledgeService _knowledge = Get.find<KnowledgeService>();
+  final SkillService _skills = Get.find<SkillService>();
 
   final chats = <ChatModel>[].obs;
 
@@ -31,12 +36,18 @@ class ChatController extends GetxController {
   final isWaiting = false.obs;
   final temperature = 0.7.obs;
 
+  /// Whether models think before they answer: `auto`, `on` or `off`.
+  final thinking = 'auto'.obs;
+
   /// Instructions for new chats.
   final systemPrompt = ''.obs;
 
-  /// Files that will be sent with the next message.
+  /// Files that will be sent with the next message, and the skill to use.
   final pendingAttachments = <AttachmentModel>[].obs;
   final isReadingAttachments = false.obs;
+
+  /// A question from another page, which goes into the message field.
+  final draft = ''.obs;
 
   /// Ends the answer that is being written.
   Completer<void> _stopped = Completer();
@@ -48,6 +59,7 @@ class ChatController extends GetxController {
     super.onInit();
     chats.value = _storage.getAllChats();
     temperature.value = _storage.defaultTemperature;
+    thinking.value = _storage.thinking;
     systemPrompt.value = _storage.globalSystemPrompt;
   }
 
@@ -117,10 +129,19 @@ class ChatController extends GetxController {
   void removeAttachment(AttachmentModel attachment) =>
       pendingAttachments.remove(attachment);
 
+  /// Uses [skill] for the next message, in place of the one that the app would
+  /// choose.
+  void useSkill(Skill skill) => pendingAttachments
+    ..removeWhere((attachment) => attachment.isSkill)
+    ..add(skill.toAttachment());
+
+  /// Whether the next message has something to answer without any text.
+  bool get hasPendingFiles => pendingAttachments.any((file) => file.isFile);
+
   /// Sends a message in the open chat and streams the answer.
   Future<void> sendMessage(String text, {String? modelFilename}) async {
     if (isGenerating) return;
-    if (text.trim().isEmpty && pendingAttachments.isEmpty) return;
+    if (text.trim().isEmpty && !hasPendingFiles) return;
 
     var chat = activeChat;
     if (chat == null) {
@@ -200,61 +221,125 @@ class ChatController extends GetxController {
     ChatModel chat,
     Completer<void> stopped,
   ) async {
-    question.attachments.removeWhere((attachment) => attachment.isPassage);
     final earlier = [
       for (final message in chat.messages)
         if (message != question &&
             message != reply &&
             !message.isSystem &&
             message.error == null)
-          _withoutPassages(message),
+          _withoutHelp(message),
     ];
+    final asked = [
+      for (final message in earlier)
+        if (message.isUser) message.content,
+    ];
+    final instructions = LlmService.instructionsFor(chat.systemPrompt);
     final contextSize = await _llm.getContextSize();
-    question.attachments.addAll(
-      await _knowledge.findPassages(
-        question.content,
-        contextSize,
-        earlier: [
-          for (final message in earlier)
-            if (message.isUser) message.content,
-        ],
-        hasFiles: [
-          ...earlier,
-          question,
-        ].any((message) => message.attachments.isNotEmpty),
-      ),
-    );
+    await _addHelp(question, earlier, asked, contextSize);
     final messages = [...earlier, question];
     await fitAttachments(
       messages,
-      systemPrompt: chat.systemPrompt,
+      systemPrompt: instructions,
       contextSize: contextSize,
       countTokens: _llm.countTokens,
     );
-    await _dropOldest(messages, chat.systemPrompt, contextSize);
+    await _dropOldest(messages, instructions, contextSize);
     chats.refresh();
     if (stopped.isCompleted) return;
 
+    final sinceShown = Stopwatch()..start();
+    // Drawing a long answer takes a while, so it is drawn less often. A phone
+    // could not keep up otherwise.
+    void show() {
+      if (sinceShown.elapsedMilliseconds < reply.content.length ~/ 40) return;
+      chats.refresh();
+      sinceShown.reset();
+    }
+
+    final thinkingTime = Stopwatch();
     final stream = _llm.generate(
       messages: [for (final message in messages) message.toLlamaMessage()],
-      systemPrompt: chat.systemPrompt,
+      systemPrompt: instructions,
       temperature: temperature.value,
+      roomToThink: _isEasy(question.content, asked)
+          ? 0
+          : _llm.roomToThink(thinking.value),
+      onThought: (text) {
+        if (stopped.isCompleted) return;
+        thinkingTime.start();
+        reply
+          ..thoughts += text
+          ..secondsOfThought = thinkingTime.elapsed.inSeconds;
+        show();
+      },
     );
-    final sinceShown = Stopwatch()..start();
     await for (final token in stream) {
       if (stopped.isCompleted) return;
       reply.content += token;
-      // Drawing a long answer takes a while, so it is drawn less often. A
-      // phone could not keep up otherwise.
-      if (sinceShown.elapsedMilliseconds >= reply.content.length ~/ 40) {
-        chats.refresh();
-        sinceShown.reset();
-      }
+      show();
     }
     if (_llm.lastGenerationSpeed.value > 0) {
       reply.tokensPerSecond = _llm.lastGenerationSpeed.value;
     }
     reply.isCut = _llm.lastAnswerWasCut.value;
+  }
+
+  /// Whether a greeting, or a poem, needs no thinking first. Someone who has
+  /// switched thinking on always gets it.
+  bool _isEasy(String question, List<String> asked) =>
+      thinking.value != 'on' &&
+      (KnowledgeQuestion.needsNoFacts(question) ||
+          asked.isEmpty && KnowledgeQuestion.goesOn(question));
+
+  /// Adds to [question] what helps to answer it well: the advice of a skill,
+  /// and passages from the library.
+  Future<void> _addHelp(
+    MessageModel question,
+    List<MessageModel> earlier,
+    List<String> asked,
+    int contextSize,
+  ) async {
+    final help = question.attachments
+      ..removeWhere(
+        (file) => file.isPassage || file.isSkill && !_skills.has(file.name),
+      );
+    if (!help.any((file) => file.isSkill)) {
+      final chosen = _skills.choose(
+        question.content,
+        earlier: asked,
+        // Two pieces of advice take a slow model too long to read.
+        most: _llm.readingSpeed > 300 && contextSize >= 8192 ? 2 : 1,
+      );
+      help.addAll([for (final skill in chosen) skill.toAttachment()]);
+    }
+    final skills = [
+      for (final file in help)
+        if (file.isSkill) ?_skills.named(file.name),
+    ];
+    if (skills.isNotEmpty && !skills.any((skill) => skill.needsFacts)) return;
+    help.addAll(
+      await _knowledge.findPassages(
+        question.content,
+        bytes: bytesToLookUp(contextSize, _llm.readingSpeed),
+        earlier: asked,
+        hasFiles: [
+          ...earlier,
+          question,
+        ].any((message) => message.attachments.any((file) => file.isFile)),
+        preferred: {for (final skill in skills) ...skill.subjects},
+      ),
+    );
+  }
+
+  /// How much text from the library goes with a question. It takes a quarter of
+  /// the context at most, and only as much as the model reads in ten seconds.
+  @visibleForTesting
+  static int bytesToLookUp(int contextSize, double readingSpeed) {
+    const bytesPerToken = 4;
+    final inTime = readingSpeed > 0
+        ? (readingSpeed * 10 * bytesPerToken).round()
+        : 3000;
+    return min(contextSize ~/ 4 * bytesPerToken, inTime).clamp(1600, 9000);
   }
 
   /// Leaves out the oldest messages when a long chat no longer fits.
@@ -332,13 +417,13 @@ class ChatController extends GetxController {
     chats.refresh();
   }
 
-  /// Leaves out what was looked up for an earlier question, to save room.
-  MessageModel _withoutPassages(MessageModel message) => MessageModel(
+  /// Leaves out what the app added to an earlier question, to save room.
+  MessageModel _withoutHelp(MessageModel message) => MessageModel(
     role: message.role,
     content: message.content,
     attachments: [
       for (final attachment in message.attachments)
-        if (!attachment.isPassage) attachment,
+        if (attachment.isFile) attachment,
     ],
   );
 
@@ -354,6 +439,11 @@ class ChatController extends GetxController {
   void setSystemPrompt(String prompt) {
     systemPrompt.value = prompt;
     _storage.globalSystemPrompt = prompt;
+  }
+
+  void setThinking(String value) {
+    thinking.value = value;
+    _storage.thinking = value;
   }
 
   void setTemperature(double value) {

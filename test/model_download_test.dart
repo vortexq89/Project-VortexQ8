@@ -42,9 +42,6 @@ void main() {
     url: 'http://127.0.0.1:${server.port}/$name',
     sizeGb: 0.1,
     minRamGb: 4,
-    label: 'UNCENSORED',
-    badge: '',
-    systemPrompt: '',
   );
   File saved([String name = 'model.gguf']) =>
       File('${manager.modelsDir}/$name');

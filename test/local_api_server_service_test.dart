@@ -45,6 +45,8 @@ class _FakeLlm extends LlmService {
     GenerationParams params = const GenerationParams(),
     List<FunctionTool> tools = const [],
     bool mustCall = false,
+    int roomToThink = 0,
+    void Function(String text)? onThought,
   }) async* {
     if (isGenerating.value) throw StateError('One at a time');
     isGenerating.value = true;

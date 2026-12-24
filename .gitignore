@@ -8,6 +8,9 @@ build/
 coverage/
 dist/
 
+# Built from the knowledge packs
+assets/knowledge/*.vxq
+
 # Editors
 .idea/
 .vscode/

@@ -46,6 +46,14 @@ class MessageModel extends HiveObject {
   @HiveField(8, defaultValue: false)
   bool isCut;
 
+  /// What the model thought before it answered.
+  @HiveField(9, defaultValue: '')
+  String thoughts;
+
+  /// How long it thought.
+  @HiveField(10, defaultValue: 0)
+  int secondsOfThought;
+
   MessageModel({
     required this.role,
     required this.content,
@@ -56,17 +64,30 @@ class MessageModel extends HiveObject {
     this.error,
     this.tokensPerSecond,
     this.isCut = false,
+    this.thoughts = '',
+    this.secondsOfThought = 0,
   }) : timestamp = timestamp ?? DateTime.now();
 
   bool get isUser => role == MessageRole.user;
   bool get isAssistant => role == MessageRole.assistant;
   bool get isSystem => role == MessageRole.system;
 
+  /// The message as the model sees it. What the app added stands right before
+  /// the question.
   Map<String, String> toLlamaMessage() {
+    final passages = attachments.where((file) => file.isPassage);
     return {
       'role': role.name,
       'content': [
-        for (final attachment in attachments) attachment.toPrompt(),
+        for (final file in attachments)
+          if (file.isFile) file.toPrompt(),
+        if (passages.any((passage) => passage.usedLength > 0))
+          'These references may help with the question. Use what fits, fill the '
+              'gaps with what you know, and ignore the rest. Write the answer as '
+              'your own knowledge, without a word about references.',
+        for (final passage in passages) passage.toPrompt(),
+        for (final file in attachments)
+          if (file.isSkill) file.toPrompt(),
         content,
       ].where((part) => part.isNotEmpty).join('\n\n'),
     };

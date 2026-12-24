@@ -46,6 +46,13 @@ void main() {
       );
     });
 
+    test('is longer on a device with more memory', () {
+      expect(LlmService.contextLengthFor(0), 2048);
+      expect(LlmService.contextLengthFor(5.5), 4096);
+      expect(LlmService.contextLengthFor(15.7), 8192);
+      expect(LlmService.contextLengthFor(31.7), 16384);
+    });
+
     test('uses the chosen length', () {
       expect(LlmService.resolveContextLength(16384), 16384);
       expect(LlmService.resolveContextLength(8192, modelLimit: 131072), 8192);

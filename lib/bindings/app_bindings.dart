@@ -7,6 +7,7 @@ import '../services/knowledge_service.dart';
 import '../services/local_api_server_service.dart';
 import '../services/wakelock_service.dart';
 import '../services/log_service.dart';
+import '../services/skill_service.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/model_controller.dart';
 
@@ -19,6 +20,7 @@ class AppBindings extends Bindings {
     Get.lazyPut(() => ModelManager(), fenix: true);
     Get.lazyPut(() => ChatStorageService(), fenix: true);
     Get.lazyPut(() => KnowledgeService(), fenix: true);
+    Get.lazyPut(() => SkillService(), fenix: true);
     Get.lazyPut(() => LocalApiServerService(), fenix: true);
     Get.lazyPut(() => WakelockService(), fenix: true);
     Get.lazyPut(() => LogService(), fenix: true);

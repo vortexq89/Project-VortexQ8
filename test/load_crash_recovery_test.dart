@@ -66,12 +66,21 @@ void main() {
     () async {
       storage.backendType = 'vulkan';
       storage.gpuLayers = 33;
-      await storage.setModelBeingLoaded('big.gguf');
+      await storage.setModelBeingLoaded('big.gguf', withGraphics: true);
       expect(controller.recoverFromInterruptedLoad(), contains('processor'));
       expect(storage.backendType, 'cpu');
-      expect(storage.gpuLayers, 0);
     },
   );
+
+  test('stays with the graphics chip when it was not used', () async {
+    storage.backendType = 'auto';
+    await storage.setModelBeingLoaded('big.gguf');
+    expect(
+      controller.recoverFromInterruptedLoad(),
+      isNot(contains('processor')),
+    );
+    expect(storage.backendType, 'auto');
+  });
 
   test('a load that fails with an error leaves no note', () async {
     final model = File('${dir.path}/damaged.gguf');

@@ -53,13 +53,13 @@ void main() {
       tools: _tools,
       bosToken: '<s>',
     )!;
-    expect(prompt, startsWith('<s>[tools]{"type":"function"'));
+    expect(prompt, startsWith('<s>[tools]{"type": "function"'));
     expect(prompt, contains('Reads a file'));
     expect(
       prompt,
       endsWith(
         '[system]Be brief.[user]What is in a?[assistant]Let me look.'
-        '<tool_call>{"name": "read", "arguments": {"path":"a"}}</tool_call>'
+        '<tool_call>{"name": "read", "arguments": {"path": "a"}}</tool_call>'
         '[tool]Hello for x1[assistant]',
       ),
     );

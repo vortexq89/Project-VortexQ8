@@ -11,6 +11,7 @@ import 'package:project_vortexq8/models/chat_model.dart';
 import 'package:project_vortexq8/services/chat_storage_service.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
 import 'package:project_vortexq8/services/llm_service.dart';
+import 'package:project_vortexq8/services/skill_service.dart';
 
 /// A model that answers with [answers], and counts a token for each word.
 class _FakeLlm extends LlmService {
@@ -24,6 +25,10 @@ class _FakeLlm extends LlmService {
   List<Map<String, String>> sent = [];
   String? instructions;
   double? heat;
+  int? room;
+
+  /// What it thinks before an answer, when it may.
+  List<String> thoughts = [];
 
   @override
   Future<int> getContextSize() async => contextSize;
@@ -50,11 +55,15 @@ class _FakeLlm extends LlmService {
     required List<Map<String, String>> messages,
     String? systemPrompt,
     double temperature = 0.7,
+    int roomToThink = 0,
+    void Function(String text)? onThought,
   }) async* {
     sent = messages;
     instructions = systemPrompt;
     heat = temperature;
+    room = roomToThink;
     if (failure case final failure?) throw failure;
+    if (roomToThink > 0) thoughts.forEach(onThought!);
     yield answers.first;
     if (pause case final pause?) {
       await pause.future;
@@ -86,6 +95,7 @@ void main() {
     Get.put(
       await KnowledgeService().init(directory: Directory('${dir.path}/k')),
     );
+    Get.put(SkillService());
     chats = Get.put(ChatController());
   }
 
@@ -128,17 +138,27 @@ void main() {
     chats.setSystemPrompt('Be brief.');
     await chats.sendMessage('One');
     expect(llm.heat, 1.3);
-    expect(llm.instructions, 'Be brief.');
+    // The model would not know the date otherwise.
+    expect(
+      llm.instructions,
+      matches(RegExp(r'^Be brief\.\n\nToday is \w+, \w+ \d+, \d{4}\.$')),
+    );
 
     chats.setInstructions(chats.activeChat!, 'Be funny.');
     await chats.sendMessage('Two');
-    expect(llm.instructions, 'Be funny.');
+    expect(llm.instructions, startsWith('Be funny.'));
 
     // Opening a chat does not change what new chats start with.
     chats.openChat(chats.chats.single.id);
     chats.newChat();
     await chats.sendMessage('Three');
-    expect(llm.instructions, 'Be brief.');
+    expect(llm.instructions, startsWith('Be brief.'));
+
+    // No instructions really are none.
+    chats.setSystemPrompt('');
+    chats.newChat();
+    await chats.sendMessage('Four');
+    expect(llm.instructions, isEmpty);
   });
 
   test('writes the last answer again', () async {
@@ -302,6 +322,132 @@ void main() {
     // The file still belongs to the chat with the next question.
     await chats.sendMessage('Now a longer title for this text');
     expect(used(), isEmpty);
+  });
+
+  test('keeps what a model thinks apart from its answer', () async {
+    llm
+      ..thoughts = ['Hmm, ', 'I see.']
+      ..writingSpeed = 100
+      ..contextTokens.value = 9000;
+    const question = 'Why is the sky blue?';
+    await chats.sendMessage(question);
+    expect(llm.room, 0, reason: 'this model cannot think');
+
+    llm.canThink.value = true;
+    await chats.sendMessage(question);
+    expect(llm.room, 2500);
+    final reply = chats.activeChat!.messages.last;
+    expect(reply.thoughts, 'Hmm, I see.');
+    expect(reply.content, 'Hello there.');
+    // The model does not read its old thoughts again.
+    await chats.sendMessage('And at night?');
+    expect('${llm.sent}', isNot(contains('I see.')));
+
+    // Nobody waits for thoughts about a greeting, or on a slow device.
+    chats.newChat();
+    await chats.sendMessage('Hi');
+    expect(llm.room, 0);
+    llm.writingSpeed = 8;
+    await chats.sendMessage(question);
+    expect(llm.room, 0);
+
+    chats.setThinking('on');
+    await chats.sendMessage(question);
+    expect(llm.room, 3000);
+    chats.setThinking('off');
+    llm.writingSpeed = 100;
+    await chats.sendMessage(question);
+    expect(llm.room, 0);
+
+    await close();
+    await open();
+    expect(chats.thinking.value, 'off');
+    expect(
+      chats.chats.last.messages[3].thoughts,
+      'Hmm, I see.',
+      reason: 'the chat keeps them',
+    );
+  });
+
+  test('a question gets the advice that fits it', () async {
+    final skills = Get.find<SkillService>()
+      ..use([
+        Skill(
+          name: 'Poems',
+          words: 'poem',
+          advice: 'Use pictures.',
+          needsFacts: false,
+        ),
+        Skill(name: 'Python', words: 'python', advice: 'Name the types.'),
+      ]);
+    final notes = File('${dir.path}/snakes.txt');
+    await notes.writeAsString('# Python\n\nThe python is a snake.');
+    await Get.find<KnowledgeService>().add(notes.path);
+    List<String> used() => [
+      for (final file
+          in chats.activeChat!.messages.reversed.elementAt(1).attachments)
+        file.name,
+    ];
+
+    await chats.sendMessage('What is a python?');
+    expect(used(), ['Python', 'snakes.txt › Python']);
+    final sent = llm.sent.last['content']!;
+    expect(sent, contains('Name the types.'));
+    expect(sent, endsWith('What is a python?'));
+
+    // A made-up text needs no facts.
+    await chats.sendMessage('Write a poem about a python');
+    expect(used(), ['Poems']);
+    // The help for an earlier question takes no room any more.
+    expect(llm.sent.first['content'], 'What is a python?');
+
+    // This is still about the poem.
+    await chats.sendMessage('Make it shorter');
+    expect(used(), ['Poems']);
+    skills.setOn(skills.named('Poems')!, false);
+    await chats.regenerate();
+    expect(used(), isNot(contains('Poems')));
+
+    // The user knows best.
+    chats.newChat();
+    chats.useSkill(skills.named('Python')!);
+    await chats.sendMessage('Good morning');
+    expect(used(), ['Python']);
+  });
+
+  test('a model learns which day it is', () {
+    final day = DateTime(2027, 3, 7);
+    expect(
+      LlmService.instructionsFor('Be kind.', now: day),
+      'Be kind.\n\nToday is Sunday, March 7, 2027.',
+    );
+    // Someone who wants no instructions gets none.
+    expect(LlmService.instructionsFor(' ', now: day), isEmpty);
+  });
+
+  test('a model thinks first when it is fast enough', () {
+    final llm = LlmService()
+      ..contextTokens.value = 9000
+      ..writingSpeed = 40;
+    expect(llm.roomToThink('auto'), 0, reason: 'it can not think');
+    llm.canThink.value = true;
+    expect(llm.roomToThink('auto'), 1000);
+    expect(llm.roomToThink('on'), 3000);
+    expect(llm.roomToThink('off'), 0);
+    llm.writingSpeed = 400;
+    expect(llm.roomToThink('auto'), 3000, reason: 'the answer needs room');
+    llm.writingSpeed = 9;
+    expect(llm.roomToThink('auto'), 0);
+    expect(llm.roomToThink('on'), 3000);
+  });
+
+  test('looks up as much as the model reads in a short time', () {
+    expect(ChatController.bytesToLookUp(8192, 0), 3000);
+    expect(ChatController.bytesToLookUp(8192, 5), 1600);
+    expect(ChatController.bytesToLookUp(8192, 100), 4000);
+    expect(ChatController.bytesToLookUp(16384, 2000), 9000);
+    // Never more than a quarter of the context
+    expect(ChatController.bytesToLookUp(2048, 2000), 2048);
   });
 
   test('chats that start one right after the other stay apart', () async {

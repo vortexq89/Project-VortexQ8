@@ -40,6 +40,11 @@ android {
         versionName = flutter.versionName
     }
 
+    // The app reads parts of its library, which is compressed already.
+    androidResources {
+        noCompress += "vxq"
+    }
+
     val keystore = signingValue("storeFile", "ANDROID_KEYSTORE")
     if (keystore != null) {
         signingConfigs.create("release") {

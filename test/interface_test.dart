@@ -7,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:project_vortexq8/bindings/app_bindings.dart';
 import 'package:project_vortexq8/controllers/chat_controller.dart';
+import 'package:project_vortexq8/controllers/model_controller.dart';
 import 'package:project_vortexq8/controllers/navigation.dart';
 import 'package:project_vortexq8/controllers/theme_controller.dart';
 import 'package:project_vortexq8/main.dart' show registerAdapters;
@@ -21,9 +22,12 @@ import 'package:project_vortexq8/services/knowledge_service.dart';
 import 'package:project_vortexq8/services/llm_service.dart';
 import 'package:project_vortexq8/services/local_api_server_service.dart';
 import 'package:project_vortexq8/services/model_manager.dart';
+import 'package:project_vortexq8/services/model_suggestions.dart';
+import 'package:project_vortexq8/services/skill_service.dart';
 import 'package:project_vortexq8/theme/app_theme.dart';
 import 'package:project_vortexq8/widgets/code_block.dart';
 import 'package:project_vortexq8/widgets/common.dart';
+import 'package:project_vortexq8/widgets/thoughts_view.dart';
 
 const _answer = '''
 ## A heading
@@ -90,6 +94,9 @@ void main() {
     await Get.find<ModelManager>().init();
     await Get.find<LlmService>().init();
     await Get.find<KnowledgeService>().init();
+    Get.find<SkillService>().use(
+      Skill.parse(File('assets/skills/coding.md').readAsStringSync()),
+    );
     await Get.find<LocalApiServerService>().init();
     currentPage.value = AppPage.chat;
   });
@@ -130,12 +137,15 @@ void main() {
         attachments: [
           AttachmentModel(name: 'a file with a long name.txt', text: 'text'),
           AttachmentModel(name: 'linux.md › Files', text: 'x', isPassage: true),
+          AttachmentModel(name: 'Python', text: 'Be exact.', isSkill: true),
         ],
       ),
       MessageModel(
         role: MessageRole.assistant,
         content: _answer,
         tokensPerSecond: 12.3,
+        thoughts: 'The user wants an example. I will show all kinds of text.',
+        secondsOfThought: 75,
       ),
     ],
   );
@@ -146,7 +156,12 @@ void main() {
       expect(find.text('Ask anything.\nIt stays on this device.'), findsOne);
 
       for (final page in AppPage.values.skip(1)) {
-        await tester.tap(find.text(page.title).last);
+        if (size.width < wideLayout && page == AppPage.api) {
+          // Opened from the settings, because the bar has no place for it.
+          currentPage.value = page;
+        } else {
+          await tester.tap(find.text(page.title).last);
+        }
         await tester.pump();
         expect(currentPage.value, page);
         // Builds the whole list, so that every part of the page is checked.
@@ -171,7 +186,13 @@ void main() {
       expect(find.text('12.3 tokens a second'), findsOne);
       await tester.drag(find.byType(ListView).last, const Offset(0, 900));
       await tester.pumpAndSettle();
-      expect(find.text('Found in your knowledge library'), findsOne);
+      expect(find.text('Skill: Python'), findsOne);
+      await tester.tap(find.text('1 passage from the library'));
+      await tester.pump();
+      expect(find.text('Files'), findsOne);
+      await tester.tap(find.text('Thought for 1 min 15 s'));
+      await tester.pump();
+      expect(find.textContaining('all kinds of text'), findsOne);
       expect(find.byType(CodeBlock), findsOne);
 
       if (size.width < wideLayout) {
@@ -205,6 +226,27 @@ void main() {
     expect(Get.find<ChatController>().chats, isEmpty);
   });
 
+  testWidgets('tells that a much better model would run here', (tester) async {
+    final models = Get.find<ModelController>();
+    models.device.value = const Device(31.7, graphicsGb: 16);
+    final best = models.bestChatModel!;
+    final manager = Get.find<ModelManager>();
+    manager.downloadedModels.add(manager.catalog.first.filename);
+    final hint = find.textContaining('Your device can run ${best.name}');
+    await show(tester, _sizes['a phone']!);
+    expect(hint, findsOne);
+
+    await tester.tap(find.text('No, thanks'));
+    await tester.pump();
+    expect(hint, findsNothing);
+    expect(Get.find<ChatStorageService>().modelNotWanted, best.id);
+
+    // Once it is here, it is the one that answers.
+    expect(models.readyFilename, manager.catalog.first.filename);
+    manager.downloadedModels.add(best.filename);
+    expect(models.readyFilename, best.filename);
+  });
+
   testWidgets('one can type right away on a computer', (tester) async {
     await show(tester, _sizes['a computer']!);
     await tester.pump();
@@ -219,6 +261,56 @@ void main() {
     currentPage.value = AppPage.chat;
     await tester.pumpAndSettle();
     expect(focus.hasFocus, isTrue);
+  });
+
+  testWidgets('a skill can be chosen by typing a slash', (tester) async {
+    await show(tester, _sizes['a computer']!);
+    final field = find.widgetWithText(TextField, 'Write a message');
+    await tester.enterText(field, '/pyth');
+    await tester.pump();
+    final offered = find.textContaining('Python  ', findRichText: true);
+    expect(offered, findsOne);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('Skill: Python'), findsOne);
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    // A path is no skill.
+    await tester.enterText(field, '/usr/bin is what?');
+    await tester.pump();
+    expect(offered, findsNothing);
+  });
+
+  testWidgets('a skill of the user can be added and used', (tester) async {
+    final skills = Get.find<SkillService>();
+    await show(tester, _sizes['a computer']!);
+    currentPage.value = AppPage.skills;
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Write your own'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), 'Weather');
+    await tester.enterText(fields.at(1), 'rain, snow');
+    await tester.enterText(fields.at(2), 'Talk about the clouds.');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('Weather'), findsOne);
+    expect(skills.choose('Will it rain?').single.name, 'Weather');
+    expect(Get.find<ChatStorageService>().ownSkills, hasLength(1));
+  });
+
+  test('shows the end of what a model thinks', () {
+    expect(lastWords('Short **thought**.\n'), 'Short thought.');
+    final long =
+        '${'One. ' * 60}This is the last sentence, which is long '
+        'enough to stand alone in the two lines that are shown here.';
+    expect(lastWords(long), startsWith('One. '));
+    expect(lastWords(long).length, lessThanOrEqualTo(160));
+    expect(lastWords('word ' * 100), startsWith('…word'));
   });
 
   testWidgets('a chat can be renamed and deleted', (tester) async {

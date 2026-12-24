@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,7 @@ import 'models/chat_model.dart';
 import 'models/message_model.dart';
 import 'screens/start_screen.dart';
 import 'services/app_directories.dart';
+import 'services/llm_service.dart';
 import 'theme/app_theme.dart';
 import 'widgets/common.dart';
 
@@ -59,7 +61,20 @@ Future<void> _start() async {
     return;
   }
   Get.put(ThemeController());
+  AppLifecycleListener(onExitRequested: _close);
   runApp(const VortexApp());
+}
+
+/// Takes the model out of memory before the app ends. The engine may still be
+/// writing, and its threads would crash without the rest of the app.
+Future<AppExitResponse> _close() async {
+  if (Get.isRegistered<LlmService>()) {
+    await Get.find<LlmService>().unloadModel().timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {},
+    );
+  }
+  return AppExitResponse.exit;
 }
 
 void registerAdapters() {

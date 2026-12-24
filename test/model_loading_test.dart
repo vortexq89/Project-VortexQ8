@@ -54,6 +54,44 @@ void main() {
     expect(LlmService.loadProblem(error), contains('damaged'));
   });
 
+  test('a damaged model is explained on Windows as well', () {
+    const error =
+        'LlamaException: Failed to load model from C:/models/damaged.gguf '
+        '(Exception: Failed to load model (size=104 bytes, diagnostics={'
+        'loadedModules=[cpu], registeredBackends=[], devices=[CPU], '
+        'registryApisUnavailable=true}))';
+    expect(LlmService.loadProblem(error), contains('damaged'));
+  });
+
+  test('only a real graphics card with enough memory is taken by itself', () {
+    GpuDeviceInfo card(String name, double memoryGb, {bool isReal = true}) =>
+        GpuDeviceInfo(
+          backend: GpuBackend.vulkan,
+          mainGpu: 0,
+          name: name,
+          description: name,
+          deviceId: '',
+          type: isReal
+              ? GpuDeviceType.discreteGpu
+              : GpuDeviceType.integratedGpu,
+          memoryFreeBytes: 0,
+          memoryTotalBytes: (memoryGb * 1e9).round(),
+        );
+    final cards = [
+      card('in the processor', 16, isReal: false),
+      card('old', 2),
+      card('good', 8),
+      card('best', 12),
+    ];
+    String? choose(List<GpuDeviceInfo> cards, {bool isAutomatic = true}) =>
+        LlmService.bestGraphicsCard(cards, isAutomatic: isAutomatic)?.name;
+    expect(choose(cards), 'best');
+    expect(choose(cards.sublist(0, 2)), isNull);
+    expect(choose([]), isNull);
+    // The user may choose any of them.
+    expect(choose(cards.sublist(0, 2), isAutomatic: false), 'in the processor');
+  });
+
   group('with a damaged model file', () {
     late Directory dir;
     late LlmService llm;

@@ -102,14 +102,19 @@ class ModelManager extends GetxService {
     final dir = Directory(_modelsDir);
     if (!await dir.exists()) return;
 
-    final files = await dir
+    downloadedModels.value = await dir
         .list()
         .where((f) => f is File && f.path.endsWith('.gguf'))
         .map((f) => p.basename(f.path))
         .toList();
-
-    downloadedModels.value = files;
   }
+
+  /// The sizes of the files that are here.
+  Map<String, double> get sizesGb => {
+    for (final filename in downloadedModels)
+      filename:
+          FileStat.statSync(getModelPathByFilename(filename)).size / bytesPerGb,
+  };
 
   String getModelPath(AiModelInfo model) => p.join(_modelsDir, model.filename);
   String getModelPathByFilename(String filename) =>

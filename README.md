@@ -7,13 +7,13 @@
 **Uncensored AI that runs on your own device.**<br>
 No account, no subscription, no cloud. What you write never leaves your computer or phone.
 
-[Download](#download) · [What it can do](#what-it-can-do) · [Models](#models) · [Knowledge packs](#knowledge-packs) · [API](#use-it-from-other-programs) · [Build it](#build-it-yourself)
+[Download](#download) · [What it can do](#what-it-can-do) · [Models](#models) · [Knowledge](#built-in-knowledge) · [Skills](#built-in-skills) · [API](#use-it-from-other-programs) · [Build it](#build-it-yourself)
 
 </div>
 
 ![A chat with a formula, step by step](docs/chat-dark.png)
 
-Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Android and iOS. It downloads an open model once and then answers without a connection. The models in its list are uncensored: they answer the question instead of refusing it.
+Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Android and iOS. It downloads a model once and then answers without a connection. The models in its list are uncensored: they answer the question instead of refusing it. A library with more than 80,000 pages and 129 expert skills are built in, so even a small model gives good answers.
 
 ## Download
 
@@ -21,7 +21,7 @@ Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Androi
 |--------|------|---------------|
 | Windows | [Installer][win-setup] or [portable version][win-zip] | Windows 10 or 11, 64-bit |
 | Linux | [.deb package][linux-deb] or [archive][linux-tar] | Ubuntu 24.04, Debian 13, Fedora 40 or anything newer, 64-bit |
-| macOS | [App][macos] | macOS 11 or newer |
+| macOS | [App][macos] | macOS 14 or newer |
 | Android | [APK][android] | Android 7 or newer, 64-bit |
 | iPhone and iPad | [IPA][ios] | iOS 16.4 or newer, and a tool such as AltStore to install it |
 
@@ -33,7 +33,7 @@ Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Androi
 [android]: https://github.com/vortexq89/Project-VortexQ8/releases/latest/download/Project-VortexQ8-Android.apk
 [ios]: https://github.com/vortexq89/Project-VortexQ8/releases/latest/download/Project-VortexQ8-iOS.ipa
 
-The smallest model needs a device with 4 GB of memory. More memory runs better models, and 16 GB is a good size for a computer.
+The smallest model needs a device with 4 GB of memory. More memory runs better models, and a graphics card makes them much faster.
 
 **The first start.** The app has no paid certificate from Microsoft or Apple, so they warn about it once:
 - **Windows** shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
@@ -44,7 +44,7 @@ The smallest model needs a device with 4 GB of memory. More memory runs better m
 
 Every [release](https://github.com/vortexq89/Project-VortexQ8/releases) has a `SHA256SUMS.txt`, so you can check that a file arrived unchanged. The builds for macOS, iPhone and iPad are made automatically and have not been tried on a real device yet. If you use one, [tell me how it goes](https://github.com/vortexq89/Project-VortexQ8/issues).
 
-**The first chat.** The app suggests a model that fits your device. Download it, and ask something.
+**The first chat.** The app suggests the best model for your device. Download it, and ask something. There is nothing else to set up.
 
 ## What it can do
 
@@ -54,9 +54,13 @@ Every [release](https://github.com/vortexq89/Project-VortexQ8/releases) has a `S
 
 **Read your files.** Attach notes, code or PDFs to a question. The app reads them on your device.
 
-**Look things up.** Add your own documents to the knowledge library, or download ready-made packs. The app searches them before each answer and shows which passages it used, so you can check them. Follow-up questions work too.
+**Look things up.** Before each answer, the app searches its built-in library and hands the model what it says about your question. You see which passages it used, and can open the whole page. Follow-up questions work too.
 
-![An answer with the passages it used from the knowledge library](docs/knowledge-dark.png)
+![An answer with the passages it used from the library](docs/knowledge-dark.png)
+
+**Answer like an expert.** Skills tell the model how an expert answers a kind of question. The app adds the one that fits, or you type a slash and choose.
+
+**Think first.** Models that can think do it before a hard question, when your device is fast enough. You can read their thoughts.
 
 **Work on a phone.** The same app, made for a small screen.
 
@@ -66,39 +70,54 @@ Every [release](https://github.com/vortexq89/Project-VortexQ8/releases) has a `S
   <img src="docs/phone-knowledge.png" width="30%" alt="The knowledge page on a phone, in the dark theme">
 </p>
 
-**Use your graphics card.** Settings let you choose the processor or the graphics chip: Vulkan on Windows and Linux, Metal on Apple devices, Vulkan or OpenCL on Android.
+**Use your graphics card.** The app finds a good graphics card by itself, and puts as much of the model on it as fits: with Vulkan on Windows and Linux, and with Metal on Apple devices. On Android you can turn it on in the settings.
 
 **Serve other programs.** Code editors, scripts and chat apps can use the model through an API like the one of OpenAI.
 
 ## Models
 
-The Models page looks at the memory of your device and suggests a model for each purpose. All of them are uncensored.
+The Models page looks at the memory and the graphics card of your device, and suggests the model with the best answers for chat, coding, languages and security. All of them are uncensored. For chat it suggests:
 
-| Memory | Chat | Coding | Languages | Security |
-|--------|------|--------|-----------|----------|
-| 4 GB | Gemma 2 2B (1.6 GB) | Qwen2.5 Coder 1.5B (1.1 GB) | | |
-| 6 GB | Qwen3 4B 2507 (2.5 GB) | Qwen2.5 Coder 1.5B (1.1 GB) | Gemma 4 E2B Heretic (3.4 GB) | Qwen3 4B 2507 (2.5 GB) |
-| 8 GB | Gemma 4 E4B Heretic (5.3 GB) | Qwen2.5 Coder 7B (4.7 GB) | Gemma 4 E4B Heretic (5.3 GB) | Gemma 4 E4B Heretic (5.3 GB) |
-| 16 GB | Gemma 4 E4B Heretic (5.3 GB) | Qwen2.5 Coder 14B (9 GB) | Gemma 4 E4B Heretic (5.3 GB) | Gemma 4 E4B Heretic (5.3 GB) |
-| 24 GB | Gemma 4 26B A4B Heretic (16.8 GB) | Qwen2.5 Coder 14B (9 GB) | Gemma 4 26B A4B Heretic (16.8 GB) | Gemma 4 E4B Heretic (5.3 GB) |
-| 32 GB | Gemma 4 26B A4B Heretic (16.8 GB) | Qwen3 Coder 30B A3B (18.6 GB) | Gemma 4 26B A4B Heretic (16.8 GB) | Gemma 4 E4B Heretic (5.3 GB) |
+| Your device | Model | Download |
+|-------------|-------|----------|
+| Phone or old computer with 4 GB | LFM3 1.7B Uncensored | 1.1 GB |
+| Phone with 6 or 8 GB | Qwen3.5 4B Heresy | 2.7 GB |
+| Phone with 12 GB, computer with 8 or 16 GB | Gemma 4 E4B Heretic | 5.3 GB |
+| 16 GB and a graphics card with 8 GB | Qwen3.5 9B Heretic | 5.6 GB |
+| Computer with 24 GB, or 16 GB and a graphics card with 12 GB | Gemma 4 26B Heretic | 16.8 GB |
+| 32 GB and a graphics card, or 16 GB and a graphics card with 16 GB | Qwen4 35B Uncensored | 36 GB |
+| Mac with an Apple chip and 8, 16, 24 or 32 GB | Qwen3.5 4B, Gemma 4 12B, Gemma 4 26B or Qwen4 35B | 2.7 to 36 GB |
 
-Phones get smaller suggestions, because they may close an app that uses most of the memory. Any other model in the GGUF format works as well: add it from a file, a folder or a download link.
+The order follows the knowledge test of the public [UGI Leaderboard](https://huggingface.co/spaces/DontPlanToEnd/UGI-Leaderboard), and how fast a model runs on your device. Any other model in the GGUF format works as well: add it from a file, a folder or a download link.
 
-A small model makes mistakes, and sounds just as sure when it does. Check what matters.
+A small model makes mistakes, and sounds just as sure when it does. Take the largest one that runs well, and check what matters.
 
-## Knowledge packs
+## Built-in knowledge
 
-A small model cannot remember everything, but it can read. These packs are openly licensed references that the app searches while you chat. One tap on the Knowledge page downloads a pack.
+No model remembers everything, but every model can read. That is why the app comes with a library of openly licensed references, and searches it while you chat. It needs no internet.
 
-| Subject | Packs |
-|---------|-------|
-| Security | Reverse engineering, Security, Networking |
-| Programming | Programming, Web, APIs |
-| Systems | Windows, Linux, macOS |
-| Games | World of Warcraft API, Minecraft, Roblox, More games, Game modding and automation, Game tool methods, Retro games and emulators |
+| Subject | What is in it |
+|---------|---------------|
+| General knowledge | An encyclopedia |
+| Security | Reverse engineering, malware analysis, attack techniques and how to detect them, secure coding, cryptography |
+| Programming | Python, C#, Rust, Go, Swift and more languages, web development, Node.js and React, databases, APIs, machine learning |
+| Systems | Windows, Linux, macOS, FreeBSD and Android, the command line, containers, networking, electronics |
+| Games | World of Warcraft addons, Roblox, Minecraft, more games, modding and automation, game engines and scripting |
 
-What is in each pack, and where it comes from, is on the [knowledge-packs](https://github.com/vortexq89/Project-VortexQ8/tree/knowledge-packs) branch. They are for learning, and for systems that you own or have permission to test.
+Turn subjects off, or add your own text files and PDFs on the **Knowledge** page. Each page names its source and license. The texts are on the [knowledge-packs](https://github.com/vortexq89/Project-VortexQ8/tree/knowledge-packs) branch. They are for learning, and for systems that you own or have permission to test.
+
+## Built-in skills
+
+A skill is a short piece of advice on how an expert answers a kind of question. The app reads your question and adds the skill that fits. There are 129 of them:
+
+- **Coding:** a skill for each common language, and for debugging, reviews, tests, databases, web pages and Git
+- **Systems:** Windows and Linux problems, networks, servers, containers
+- **Games:** addons, mods, Unity, Unreal Engine, Godot, Roblox and Minecraft
+- **Writing:** e-mails, letters, essays, stories, translations, summaries
+- **Study and science:** explanations, math, history, practice questions
+- **Life and work:** cooking, travel, health, money, plans, decisions, presentations
+
+Type `/` in a chat to choose one yourself. On the **Skills** page you can read them, turn them off, and write your own.
 
 ## Use it from other programs
 
@@ -148,7 +167,7 @@ An agent sends thousands of words with every question, so choose a context lengt
 
 ## Where your data is
 
-Chats, settings, documents and models stay in one folder on your device. Nothing is sent anywhere. The app only uses the internet to download the models and packs that you choose.
+Chats, settings, documents and models stay in one folder on your device. Nothing is sent anywhere. The app only uses the internet to download the models that you choose.
 
 | System | Folder |
 |--------|--------|
@@ -170,7 +189,14 @@ flutter pub get
 flutter run --release -d windows   # or linux, macos, or the name of a phone
 ```
 
-The first build downloads the engine. The scripts in [`tool`](tool) make the installers.
+The first build downloads the engine. The library is too large for the source code, so build it from the texts. Without it, the app starts with an empty library:
+
+```bash
+git clone --depth 1 --branch knowledge-packs https://github.com/vortexq89/Project-VortexQ8.git ../knowledge-packs
+dart run tool/build_knowledge.dart ../knowledge-packs assets/knowledge/library.vxq
+```
+
+The scripts in [`tool`](tool) make the installers.
 
 Before you send a change, `dart format .` and `flutter analyze` have to be clean, and `flutter test` has to pass. `flutter test integration_test -d windows` (or `linux`, `macos`) uses the whole app like a person does, with a small real model of 105 MB.
 
@@ -186,7 +212,7 @@ Project VortexQ8 is based on [Uncensored Local AI Multiplatform](https://github.
 
 It stands on [llama.cpp](https://github.com/ggml-org/llama.cpp), which runs the models, [llamadart](https://pub.dev/packages/llamadart), which connects it to the app, and [Flutter](https://flutter.dev). The fonts are Bricolage Grotesque, Instrument Sans and JetBrains Mono. **Settings > Licenses** lists everything in the app.
 
-The models are made by others and have their own licenses, which the Models page names. The same goes for the knowledge packs.
+The models are made by others and have their own licenses, which the Models page names. The same goes for the texts of the library, and each page of it names its source.
 
 ## License
 

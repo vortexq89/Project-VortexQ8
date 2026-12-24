@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:project_vortexq8/controllers/chat_controller.dart';
 import 'package:project_vortexq8/controllers/navigation.dart';
 import 'package:project_vortexq8/main.dart' as app;
+import 'package:project_vortexq8/models/attachment_model.dart';
 import 'package:project_vortexq8/models/message_model.dart';
 import 'package:project_vortexq8/services/app_directories.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
@@ -70,28 +71,40 @@ void main() {
       expect(answer.content.trim(), isNotEmpty);
       expect(answer.tokensPerSecond, greaterThan(0));
 
+      // A question that the built-in library and a skill help with
+      final knowledge = Get.find<KnowledgeService>();
+      expect(knowledge.pages, greaterThan(50000), reason: 'has a library');
+      await _ask(tester, 'How do I sort a list of numbers in Python?');
+      expect(_help().any((help) => help.name == 'Python'), isTrue);
+      expect(_help().any((help) => help.isPassage), isTrue);
+
       // A question about a document
       final note = File(p.join(data.path, 'office.md'));
       await note.writeAsString(
         '# The Zanzibar office\n\nThe door code of the Zanzibar office is 4711.',
       );
-      await Get.find<KnowledgeService>().add(note.path);
+      await knowledge.add(note.path);
       await _ask(tester, 'What is the door code of the Zanzibar office?');
-      expect(find.text('Found in your knowledge library'), findsOneWidget);
+      expect(_help().first.text, contains('4711'));
 
-      // A long answer that is stopped
-      await _write(
-        tester,
-        'Count from 1 to 500, with one number on each line.',
-      );
-      await _waitFor(tester, find.textContaining('tokens a second'));
-      await _tap(tester, find.byTooltip('Stop'));
+      // A long answer that is stopped. This model sometimes says very little.
+      final stop = find.byTooltip('Stop');
+      for (var tries = 1; ; tries++) {
+        await _write(
+          tester,
+          'Count from 1 to 500, with one number on each line.',
+        );
+        if (stop.hitTestable().evaluate().isNotEmpty) break;
+        await _waitFor(tester, find.byTooltip('Send'));
+        expect(tries, lessThan(10), reason: 'every answer was too short');
+      }
+      await tester.tap(stop);
       await _waitFor(tester, find.byTooltip('Send'));
       expect(Get.find<LlmService>().isGenerating.value, isFalse);
 
       // The graphics chip, which gives an answer without one as well
       await _open(tester, AppPage.settings);
-      await _tap(tester, find.textContaining('Graphics ('));
+      await _tap(tester, find.text('Graphics card'));
       await _tap(tester, find.text('Reload the model to use this'));
       await _waitUntil(
         tester,
@@ -146,6 +159,12 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 25)),
   );
+}
+
+/// What the app added to the last question.
+List<AttachmentModel> _help() {
+  final messages = Get.find<ChatController>().activeChat!.messages;
+  return messages[messages.length - 2].attachments;
 }
 
 Finder _inTile(String action) => find.descendant(

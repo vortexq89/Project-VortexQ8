@@ -15,6 +15,7 @@ import 'chat_screen.dart';
 import 'knowledge_screen.dart';
 import 'models_screen.dart';
 import 'settings_screen.dart';
+import 'skills_screen.dart';
 
 /// Holds the main pages and the navigation between them.
 class Shell extends StatefulWidget {
@@ -31,6 +32,7 @@ class _ShellState extends State<Shell> {
     AppPage.chat: ChatScreen(),
     AppPage.models: ModelsScreen(),
     AppPage.knowledge: KnowledgeScreen(),
+    AppPage.skills: SkillsScreen(),
     AppPage.api: ApiScreen(),
     AppPage.settings: SettingsScreen(),
   };
@@ -98,11 +100,13 @@ class _ShellState extends State<Shell> {
             bottomNavigationBar: wide
                 ? null
                 : NavigationBar(
-                    selectedIndex: page.index,
+                    selectedIndex: AppPage.onPhones.indexOf(
+                      AppPage.onPhones.contains(page) ? page : AppPage.settings,
+                    ),
                     onDestinationSelected: (index) =>
-                        currentPage.value = AppPage.values[index],
+                        currentPage.value = AppPage.onPhones[index],
                     destinations: [
-                      for (final page in AppPage.values)
+                      for (final page in AppPage.onPhones)
                         NavigationDestination(
                           icon: Icon(page.icon),
                           selectedIcon: Icon(page.selectedIcon),

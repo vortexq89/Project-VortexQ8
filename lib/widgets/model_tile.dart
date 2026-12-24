@@ -125,10 +125,9 @@ class ModelTile extends StatelessWidget {
       if (model.minRamGb > 0) 'needs ${model.minRamGb} GB of memory',
       if (model.license.isNotEmpty) '${model.license} license',
     ].join(', ');
-    final uses = [
-      for (final purpose in model.purposes) purpose.title.toLowerCase(),
-    ].join(', ');
     final style = TextStyle(fontSize: 13, height: 1.45, color: context.c.muted);
+    final device = models.device.value;
+    final isTooLarge = mayNotFit(model.loadedGb, device);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -139,12 +138,16 @@ class ModelTile extends StatelessWidget {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 2),
+        if (model.summary.isNotEmpty) Text(model.summary, style: style),
         if (facts.isNotEmpty) Text(facts, style: style),
-        if (purpose == null && uses.isNotEmpty)
-          Text('Good for $uses', style: style),
-        if (mayNotFit(size, models.memoryGb, isPhone: ModelController.isPhone))
+        if (isTooLarge)
           Text(
             'May be too large for this device',
+            style: style.copyWith(color: context.c.warning),
+          )
+        else if (size > 0 && (device?.isSlowWith(model) ?? false))
+          Text(
+            'Slow on this device',
             style: style.copyWith(color: context.c.warning),
           ),
       ],

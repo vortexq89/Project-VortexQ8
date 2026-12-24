@@ -6,6 +6,7 @@ import '../controllers/chat_controller.dart';
 import '../controllers/model_controller.dart';
 import '../controllers/navigation.dart';
 import '../services/llm_service.dart';
+import '../services/skill_service.dart';
 import '../theme/app_theme.dart';
 import 'attachment_chip.dart';
 import 'vortex_mark.dart';
@@ -31,6 +32,52 @@ class _ComposerState extends State<Composer> {
   final _chats = Get.find<ChatController>();
   final _models = Get.find<ModelController>();
   final _llm = Get.find<LlmService>();
+  final _skills = Get.find<SkillService>();
+
+  /// The skill that Enter chooses, counted from the top.
+  int _marked = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_markFirst);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_markFirst);
+    super.dispose();
+  }
+
+  void _markFirst() => _marked = 0;
+
+  /// The skills to choose from, once a message starts with a slash.
+  List<Skill> get _offered {
+    final text = widget.controller.text;
+    if (!text.startsWith('/') || text.contains('\n')) return const [];
+    return _skills.search(text.substring(1)).take(6).toList();
+  }
+
+  void _choose(Skill skill) {
+    _chats.useSkill(skill);
+    widget.controller.clear();
+    widget.focusNode.requestFocus();
+  }
+
+  /// Opens or closes the list of skills.
+  void _toggleSkills() {
+    final text = widget.controller.text;
+    if (text.startsWith('/')) {
+      widget.controller.clear();
+    } else if (text.trim().isEmpty) {
+      widget.controller.text = '/';
+    } else {
+      // The message stays, and the skill can be chosen on its own page.
+      currentPage.value = AppPage.skills;
+      return;
+    }
+    widget.focusNode.requestFocus();
+  }
 
   Future<void> _send() async {
     if (!mounted || _chats.isGenerating || _isEmpty) return;
@@ -43,14 +90,33 @@ class _ComposerState extends State<Composer> {
   }
 
   bool get _isEmpty =>
-      widget.controller.text.trim().isEmpty &&
-      _chats.pendingAttachments.isEmpty;
+      widget.controller.text.trim().isEmpty && !_chats.hasPendingFiles;
 
   /// Enter sends on a keyboard, and Shift with Enter starts a new line.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    final offered = _offered;
+    if (offered.isNotEmpty && event is! KeyUpEvent) {
+      final step = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowDown => 1,
+        LogicalKeyboardKey.arrowUp => -1,
+        _ => 0,
+      };
+      if (step != 0) {
+        setState(() => _marked = (_marked + step) % offered.length);
+        return KeyEventResult.handled;
+      }
+      if (isEnter || event.logicalKey == LogicalKeyboardKey.tab) {
+        _choose(offered[_marked]);
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        widget.controller.clear();
+        return KeyEventResult.handled;
+      }
+    }
     if (event is! KeyDownEvent ||
         !isEnter ||
         ModelController.isPhone ||
@@ -85,6 +151,10 @@ class _ComposerState extends State<Composer> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ListenableBuilder(
+              listenable: widget.controller,
+              builder: (context, _) => _skillList(),
+            ),
             Obx(() {
               if (_chats.pendingAttachments.isEmpty) {
                 return const SizedBox.shrink();
@@ -138,6 +208,12 @@ class _ComposerState extends State<Composer> {
                       tooltip: 'Attach text files or PDFs',
                     ),
                   ),
+                  IconButton(
+                    onPressed: _toggleSkills,
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 21),
+                    tooltip: 'Choose a skill',
+                  ),
+                  const _ThinkingButton(),
                   const SizedBox(width: 4),
                   const Expanded(
                     child: Align(
@@ -152,6 +228,51 @@ class _ComposerState extends State<Composer> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _skillList() {
+    final offered = _offered;
+    if (offered.isEmpty) return const SizedBox.shrink();
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: context.c.line)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, skill) in offered.indexed)
+            InkWell(
+              onTap: () => _choose(skill),
+              child: Ink(
+                color: i == _marked ? context.c.raised : null,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 8,
+                ),
+                child: Text.rich(
+                  TextSpan(
+                    text: skill.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    children: [
+                      TextSpan(
+                        text: '   ${skill.purpose}',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w400,
+                          color: context.c.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13.5),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -174,7 +295,8 @@ class _ComposerState extends State<Composer> {
             tooltip: 'Stop',
           );
         }
-        final hasFiles = _chats.pendingAttachments.isNotEmpty;
+        // Read first, so that a file that is removed also changes the button.
+        final hasFiles = _chats.hasPendingFiles;
         final canSend =
             !_models.isLoadingModel.value &&
             (hasFiles || widget.controller.text.trim().isNotEmpty);
@@ -186,6 +308,63 @@ class _ComposerState extends State<Composer> {
         );
       }),
     );
+  }
+}
+
+/// Says whether the model thinks before it answers. Only some models can.
+class _ThinkingButton extends StatelessWidget {
+  const _ThinkingButton();
+
+  static const _choices = {'auto': 'Automatic', 'on': 'Always', 'off': 'Never'};
+
+  @override
+  Widget build(BuildContext context) {
+    final chats = Get.find<ChatController>();
+    final llm = Get.find<LlmService>();
+    return Obx(() {
+      if (!llm.isLoaded.value || !llm.canThink.value) {
+        return const SizedBox.shrink();
+      }
+      final setting = chats.thinking.value;
+      return PopupMenuButton<String>(
+        tooltip: 'Think before answering',
+        position: PopupMenuPosition.over,
+        initialValue: setting,
+        onSelected: chats.setThinking,
+        icon: Icon(
+          setting == 'off'
+              ? Icons.lightbulb_outline_rounded
+              : Icons.lightbulb_rounded,
+          size: 21,
+          color: setting == 'on' ? context.c.accent : context.c.muted,
+        ),
+        itemBuilder: (context) => [
+          PopupMenuItem(
+            enabled: false,
+            height: 34,
+            child: Text(
+              'Think before answering',
+              style: TextStyle(fontSize: 13, color: context.c.muted),
+            ),
+          ),
+          for (final MapEntry(:key, :value) in _choices.entries)
+            PopupMenuItem(
+              value: key,
+              child: Row(
+                children: [
+                  Expanded(child: Text(value)),
+                  if (key == setting)
+                    Icon(
+                      Icons.check_rounded,
+                      size: 18,
+                      color: context.c.accent,
+                    ),
+                ],
+              ),
+            ),
+        ],
+      );
+    });
   }
 }
 

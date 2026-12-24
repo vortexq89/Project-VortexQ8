@@ -18,27 +18,39 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - While the model reads a long message or file, the app shows how much of it is done.
 - On a computer, the message field is always ready to type in.
 
+**Knowledge**
+- A library with more than 80,000 pages of openly licensed knowledge comes with the app: an encyclopedia, programming, security and reverse engineering, operating systems, networking, electronics, machine learning and games. Nothing has to be downloaded or switched on.
+- The app searches the library before each answer, which takes less than a tenth of a second on most computers. It finds the question in a long message, and understands follow-up questions such as "And how do I remove it?". When nothing fits, or a question is only about a file that you attached, the library stays out of the way.
+- Each question shows the passages that came with it. One tap opens the whole page, with its source and license.
+- Search and read the library yourself, turn subjects off, or add your own text files and PDFs.
+
+**Skills**
+- 129 skills tell the model how an expert answers a kind of question: code in many languages, databases, Windows and Linux problems, letters, stories, recipes, travel plans, studying and much more. The app adds the one that fits.
+- Type a slash to choose a skill yourself. You can turn skills off, and write your own.
+
 **Answers**
+- Models that can think do it before a hard question, when the device is fast enough. You can read their thoughts, and choose to have them always or never.
+- New instructions for the model ask for direct, complete and correct answers. It also learns which day it is.
 - Code in colors for its language, with a copy button.
 - Formulas are drawn, inside a line or on their own.
 - Tables fit their columns to the text, and scroll sideways when they are too wide for the screen.
 
-**Files and knowledge**
+**Files**
 - Attach text files, code and PDFs to a message. They are read on the device, and long files are shortened to fit.
-- A knowledge library for your own text files and PDFs. The app searches it before each answer, shows the passages it used, and understands follow-up questions such as "And how do I remove it?". When nothing in the library fits, or a question is only about a file that you attached, it stays out of the way.
-- Sixteen ready-made knowledge packs with one tap each: about 140 MB of openly licensed references on reverse engineering, security, programming, operating systems, networking and games.
 
 **Models**
-- Suggestions for chat, coding, languages and security that fit the memory of the device.
-- Seven more models, from 1.1 GB for phones to 18.6 GB for large computers. All of them are uncensored and under an open license.
+- A new list of ten uncensored models, from 1.1 GB for phones to 36 GB for strong computers. Public tests of their knowledge and of their willingness to answer decided which ones are in it.
+- The app looks at the memory and the graphics card, and suggests the model that gives the best answers on this device. If that one is a long download, a smaller one stands next to it.
+- When the device can run a much better model than the ones you have, a new chat says so.
 - Filters by purpose, and the size, the memory it needs and the license of each model.
 - Add your own models from a file, a folder or a link. The address of a file page on Hugging Face works too.
 - The model from last time loads by itself with the first question.
 
 **Settings**
 - The context length, from 2048 to 32768 tokens, or an automatic value for the device.
+- The app uses a good graphics card by itself, and puts as much of a model on it as fits. The rest stays with the processor, so models that are larger than the card work too.
 - Graphics chips of Apple devices, through Metal.
-- The settings say when no graphics card is found and the processor does the work.
+- The settings name the graphics card that a model uses, and say so when none is found.
 - Copied logs begin with the version, the system and the memory, so they can go straight into a bug report. GitHub has forms for bug reports and ideas.
 
 **API**
@@ -58,6 +70,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - An automatic test uses the real app on Windows, Linux and macOS: it downloads a small model, chats, looks something up in a document, stops an answer, switches to the graphics chip and asks through the API.
 
 ### Changed
+- The newest version of the engine, llama.cpp, which runs the models that came out this year.
 - The app is named Project VortexQ8 and has its own app id, so it can be installed next to the original.
 - Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
 - The Android app no longer asks for the right to start together with the phone. It never needed it.
@@ -90,7 +103,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Android could stop a download in the background after another model was unloaded or the API was turned off. The notification says what the app is doing, and goes away when you close the app.
 - Models that you added yourself showed a smaller size than on Hugging Face. Sizes are now the same everywhere.
 - Models could not be downloaded on macOS, because the app was not allowed to use the network.
-- macOS 10.15 opened the app, but could not run a model. The app now asks for macOS 11, which the engine needs.
+- macOS 10.15 opened the app, but could not run a model. The app now asks for macOS 14, which the engine needs.
 - Streamed answers of the API arrived in blocks of about 40 words. Every word is now sent at once.
 - The API called its JSON plain text, so the JavaScript library of OpenAI could not use it.
 - An answer of the API could not be longer than 4096 tokens, even with a longer context.
@@ -103,7 +116,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Android no longer copies chats to its cloud backup.
 
 ### Removed
-- Phi-3.5 Mini, the only model in the list that was not uncensored.
+- The old models of the list, which the new ones replace. One of them, Phi-3.5 Mini, was not uncensored.
 - The web version, which could not run a model.
 
 ## Before Project VortexQ8

@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../models/attachment_model.dart';
 import '../theme/app_theme.dart';
+import 'formatted_text.dart';
 
 /// Shows an attached file, and a note when only a part of it was used.
 ///
-/// Passages from the knowledge library open when they are tapped.
+/// Passages from the library and skills open when they are tapped.
 class AttachmentChip extends StatelessWidget {
   final AttachmentModel attachment;
   final VoidCallback? onRemove;
@@ -14,21 +15,20 @@ class AttachmentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isFile = attachment.isFile;
     // Before a file is sent, it is not known how much of it will be used.
-    final isShortened = onRemove == null && !attachment.isComplete;
+    final isShortened = isFile && onRemove == null && !attachment.isComplete;
     final remove = onRemove;
 
     return Material(
-      color: attachment.isPassage ? Colors.transparent : context.c.raised,
+      color: isFile ? context.c.raised : Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
-        side: attachment.isPassage
-            ? BorderSide(color: context.c.line)
-            : BorderSide.none,
+        side: isFile ? BorderSide.none : BorderSide(color: context.c.line),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: attachment.isPassage ? () => _showPassage(context) : null,
+        onTap: isFile ? null : () => _show(context),
         child: Container(
           constraints: const BoxConstraints(maxWidth: 280),
           padding: EdgeInsets.fromLTRB(10, 7, remove == null ? 10 : 4, 7),
@@ -36,7 +36,9 @@ class AttachmentChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                attachment.isPassage
+                attachment.isSkill
+                    ? Icons.auto_awesome_rounded
+                    : attachment.isPassage
                     ? Icons.menu_book_rounded
                     : Icons.description_outlined,
                 size: 16,
@@ -48,7 +50,9 @@ class AttachmentChip extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      attachment.shortName,
+                      attachment.isSkill
+                          ? 'Skill: ${attachment.name}'
+                          : attachment.shortName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13),
@@ -87,14 +91,16 @@ class AttachmentChip extends StatelessWidget {
     );
   }
 
-  void _showPassage(BuildContext context) {
+  void _show(BuildContext context) {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(attachment.name),
         content: SizedBox(
           width: 640,
-          child: SingleChildScrollView(child: SelectableText(attachment.text)),
+          child: SingleChildScrollView(
+            child: SelectionArea(child: FormattedText(attachment.text)),
+          ),
         ),
         actions: [
           TextButton(

@@ -4,10 +4,11 @@ import 'package:get/get.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/model_controller.dart';
 import '../controllers/navigation.dart';
-import '../models/ai_model_info.dart';
 import '../models/chat_model.dart';
+import '../services/knowledge_service.dart';
 import '../services/model_manager.dart';
 import '../services/model_suggestions.dart';
+import '../services/skill_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/composer.dart';
@@ -111,6 +112,7 @@ class _ConversationState extends State<_Conversation> {
   final _message = TextEditingController();
   final _focus = FocusNode();
   late final Worker _opened;
+  late final Worker _drafted;
 
   /// Follows the answer until the user scrolls up to read.
   bool _follow = true;
@@ -127,6 +129,11 @@ class _ConversationState extends State<_Conversation> {
       currentPage,
       _chats.activeChatId,
     ], (_) => _readyToType());
+    _drafted = ever(_chats.draft, (text) {
+      if (text.isEmpty) return;
+      _message.text = text;
+      _chats.draft.value = '';
+    });
     _readyToType();
   }
 
@@ -142,6 +149,7 @@ class _ConversationState extends State<_Conversation> {
   @override
   void dispose() {
     _opened.dispose();
+    _drafted.dispose();
     _scroll.dispose();
     _message.dispose();
     _focus.dispose();
@@ -289,7 +297,13 @@ class _NewChat extends StatelessWidget {
                 Obx(
                   () => manager.downloadedModels.isEmpty
                       ? const _FirstModel()
-                      : _examplesList(context),
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const _StrongerModel(),
+                            _examplesList(context),
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -335,28 +349,38 @@ class _FirstModel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final models = Get.find<ModelController>();
+    final knowledge = Get.find<KnowledgeService>();
+    final skills = Get.find<SkillService>().skills;
     return Obx(() {
-      final memory = models.memoryGb;
-      final AiModelInfo? model = memory == null
-          ? models.catalog.firstWhereOrNull((model) => model.recommended)
-          : suggestModels(
-                  models.catalog,
-                  memory,
-                  isPhone: ModelController.isPhone,
-                )[ModelPurpose.chat] ??
-                models.catalog.firstOrNull;
+      final pages = knowledge.pages;
+      final device = models.device.value;
+      final best = models.bestChatModel;
+      final smaller = device == null || best == null
+          ? null
+          : smallerChatModel(models.catalog, device, best);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            memory == null
-                ? 'First, download a model. This one runs on most devices.'
-                : 'First, download a model. This one suits your device, which '
-                      'has ${memory.round()} GB of memory.',
+            [
+              if (device == null)
+                'First, download a model. This one runs on most devices.'
+              else if (smaller == null)
+                'First, download a model. This one gives the best answers on '
+                    'your device.'
+              else
+                'First, download a model. The first one gives the best answers '
+                    'on your device. The second one is a smaller download, and '
+                    'knows less.',
+              if (pages > 0)
+                '${groupedDigits(pages)} pages of knowledge and '
+                    '${skills.length} skills are built in already.',
+            ].join(' '),
             style: TextStyle(fontSize: 15, height: 1.5, color: context.c.muted),
           ),
           const SizedBox(height: 16),
-          if (model != null) ModelTile(model: model, isSuggested: true),
+          if (best != null) ModelTile(model: best, isSuggested: true),
+          if (smaller != null) ModelTile(model: smaller),
           const SizedBox(height: 4),
           TextButton(
             onPressed: () => currentPage.value = AppPage.models,
@@ -364,6 +388,55 @@ class _FirstModel extends StatelessWidget {
             child: const Text('Choose another model, or use one you have'),
           ),
         ],
+      );
+    });
+  }
+}
+
+/// Says so when this device can run a much stronger model than those that are
+/// here. Small models make many mistakes, which can look like a fault of the
+/// app.
+class _StrongerModel extends StatelessWidget {
+  const _StrongerModel();
+
+  @override
+  Widget build(BuildContext context) {
+    final models = Get.find<ModelController>();
+    return Obx(() {
+      final stronger = models.strongerModel;
+      if (stronger == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Your device can run ${stronger.name}. It knows much more than '
+              'the model you have, and makes fewer mistakes.',
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.5,
+                color: context.c.muted,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => currentPage.value = AppPage.models,
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: const Text('Have a look'),
+                ),
+                const SizedBox(width: 20),
+                TextButton(
+                  onPressed: models.hideStrongerModel,
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: const Text('No, thanks'),
+                ),
+              ],
+            ),
+          ],
+        ),
       );
     });
   }

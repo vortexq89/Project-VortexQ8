@@ -13,6 +13,7 @@ import 'package:project_vortexq8/models/message_model.dart';
 import 'package:project_vortexq8/screens/knowledge_screen.dart';
 import 'package:project_vortexq8/services/attachment_reader.dart';
 import 'package:project_vortexq8/services/chat_storage_service.dart';
+import 'package:project_vortexq8/services/file_download.dart';
 import 'package:project_vortexq8/services/knowledge_search.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
 import 'package:project_vortexq8/widgets/attachment_chip.dart';
@@ -231,23 +232,23 @@ The quokka page.
       final pack = service.packs.firstWhere((p) => p.file == 'security.md');
       expect(service.hasPack(pack), isFalse);
 
-      await service.downloadPack(
-        pack,
-        client: MockClient((request) async {
-          expect(request.url, pack.url);
-          return http.Response('# Quokka\n\nIt hops.', 200);
-        }),
-      );
+      // The documents come from the internet, so the test answers instead.
+      Future<void> download(KnowledgePack pack, http.Response response) =>
+          http.runWithClient(
+            () => service.downloadPack(pack),
+            () => MockClient((request) async {
+              expect(request.url, pack.url);
+              return response;
+            }),
+          );
+      await download(pack, http.Response('# Quokka\n\nIt hops.', 200));
       expect(service.hasPack(pack), isTrue);
       expect(service.downloads, isEmpty);
 
       final broken = service.packs.firstWhere((p) => p.file == 'web.md');
       await expectLater(
-        service.downloadPack(
-          broken,
-          client: MockClient((_) async => http.Response('Not found', 404)),
-        ),
-        throwsA(isA<AttachmentException>()),
+        download(broken, http.Response('Not found', 404)),
+        throwsA(isA<DownloadException>()),
       );
       expect(service.documents, hasLength(1));
       expect(Directory('${tempDir.path}/knowledge').listSync(), hasLength(1));

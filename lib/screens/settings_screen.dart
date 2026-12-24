@@ -330,7 +330,7 @@ Future<void> reloadModel() async {
   await Get.find<ModelController>().loadModel(filename);
 }
 
-/// Chooses what does the computing, and how much of it the GPU does.
+/// Chooses what does the computing, and how much of it the graphics chip does.
 class ComputeSetting extends StatefulWidget {
   final ChatStorageService storage;
 

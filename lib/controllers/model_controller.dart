@@ -3,7 +3,8 @@ import 'package:get/get.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../models/ai_model_info.dart';
-import '../models/download_state.dart';
+import '../models/file_size.dart';
+import '../services/file_download.dart';
 import '../services/model_manager.dart';
 import '../services/llm_service.dart';
 import '../services/chat_storage_service.dart';
@@ -56,13 +57,6 @@ class ModelController extends GetxController {
     });
   }
 
-  /// Is a specific model currently downloading?
-  bool isDownloading(String filename) => _manager.isDownloading(filename);
-
-  /// Get download state for a model.
-  DownloadState? getDownloadState(String filename) =>
-      _manager.getDownloadState(filename);
-
   /// Download a model.
   Future<void> downloadModel(AiModelInfo model) async {
     final confirmed = await _confirmLargeModel(model.sizeGb);
@@ -78,12 +72,20 @@ class ModelController extends GetxController {
     );
     try {
       await _manager.downloadModel(model);
-      log?.info('Download complete: ${model.name}', source: 'Download');
       if (_manager.isModelDownloaded(model)) {
+        log?.info('Download complete: ${model.name}', source: 'Download');
         notify('${model.name} is downloaded and ready to load.');
+      } else {
+        log?.info('Download cancelled: ${model.name}', source: 'Download');
       }
     } catch (e) {
-      log?.error('Download failed: ${model.name} — $e', source: 'Download');
+      final cause = e is DownloadException && e.cause != null
+          ? ' (${e.cause})'
+          : '';
+      log?.error(
+        'Download failed: ${model.name}. $e$cause',
+        source: 'Download',
+      );
       notify(
         '${model.name} was not downloaded. ${errorText(e)}',
         isError: true,
@@ -91,10 +93,7 @@ class ModelController extends GetxController {
     }
   }
 
-  /// Cancel download.
-  void cancelDownload(String filename) {
-    _manager.cancelDownload(filename);
-  }
+  void cancelDownload(String filename) => _manager.cancelDownload(filename);
 
   /// Deletes a model file, and takes it out of memory first.
   Future<void> deleteModel(String filename) async {
@@ -190,7 +189,7 @@ class ModelController extends GetxController {
       (_llm.isLoaded.value || readyForApi != null) && await ensureLoaded();
 
   /// If the app closed while loading a model last time, returns what to tell
-  /// the user and switches a GPU setting back to CPU.
+  /// the user and goes back from the graphics chip to the processor.
   String? recoverFromInterruptedLoad() {
     final filename = _storage.modelBeingLoaded;
     if (filename.isEmpty) return null;
@@ -211,7 +210,8 @@ class ModelController extends GetxController {
     } catch (_) {}
 
     final advice = usedGpu
-        ? 'The GPU may not support this model, so the app now uses the CPU. '
+        ? 'The graphics chip may not support this model, so the app now uses '
+              'the processor. '
               'You can change this in Settings.\n\n'
               'If it happens again, try a smaller model.'
         : 'This usually means the device ran out of memory. '
@@ -295,7 +295,7 @@ class ModelController extends GetxController {
           return;
         }
 
-        final sizeGb = file.size / (1024 * 1024 * 1024);
+        final sizeGb = file.size / bytesPerGb;
         final confirmed = await _confirmLargeModel(sizeGb);
         if (!confirmed) return;
 
@@ -382,7 +382,7 @@ class ModelController extends GetxController {
       for (int i = 0; i < ggufFiles.length; i++) {
         final file = ggufFiles[i] as File;
 
-        final sizeGb = (await file.length()) / (1024 * 1024 * 1024);
+        final sizeGb = (await file.length()) / bytesPerGb;
         final confirmed = await _confirmLargeModel(sizeGb);
         if (!confirmed) continue;
 
@@ -471,9 +471,7 @@ class ModelController extends GetxController {
       final contentLength = response.contentLength;
       client.close();
       if (contentLength > 0) {
-        sizeGb = double.parse(
-          (contentLength / (1024 * 1024 * 1024)).toStringAsFixed(2),
-        );
+        sizeGb = double.parse((contentLength / bytesPerGb).toStringAsFixed(2));
       }
     } catch (_) {
       // HEAD failed — size stays 0 (unknown)

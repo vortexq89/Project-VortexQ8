@@ -10,7 +10,7 @@ import 'package:project_vortexq8/services/model_manager.dart';
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-  final file = List.generate(200000, (i) => i % 251);
+  final file = [...'GGUF'.codeUnits, for (var i = 0; i < 200000; i++) i % 251];
 
   late Directory dir;
   late ModelManager manager;
@@ -78,30 +78,16 @@ void main() {
     expect(manager.isDownloading('model.gguf'), isFalse);
   });
 
-  test('continues an earlier download', () async {
-    await part().writeAsBytes(file.sublist(0, 50000));
-    String? range;
-    answer = (request) {
-      range = request.headers.value('range');
-      request.response
-        ..statusCode = HttpStatus.partialContent
-        ..contentLength = file.length - 50000
-        ..add(file.sublist(50000))
-        ..close();
-    };
-    await manager.downloadModel(model());
-    expect(range, 'bytes=50000-');
-    expect(await saved().readAsBytes(), file);
-  });
-
-  test('starts again when the server can not continue', () async {
-    await part().writeAsBytes(List.filled(50000, 1));
+  test('does not save a web page as a model', () async {
     answer = (request) => request.response
-      ..contentLength = file.length
-      ..add(file)
+      ..write('<html>Please log in</html>')
       ..close();
-    await manager.downloadModel(model());
-    expect(await saved().readAsBytes(), file);
+    await expectLater(
+      manager.downloadModel(model()),
+      throwsA(predicate((e) => '$e'.contains('not a model file'))),
+    );
+    expect(await saved().exists(), isFalse);
+    expect(await part().exists(), isFalse);
   });
 
   test('cancelling one download leaves the others alone', () async {

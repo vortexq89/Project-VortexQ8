@@ -110,6 +110,7 @@ class _ConversationState extends State<_Conversation> {
   final _scroll = ScrollController();
   final _message = TextEditingController();
   final _focus = FocusNode();
+  late final Worker _opened;
 
   /// Follows the answer until the user scrolls up to read.
   bool _follow = true;
@@ -122,10 +123,25 @@ class _ConversationState extends State<_Conversation> {
       final position = _scroll.position;
       _follow = position.maxScrollExtent - position.pixels < 80;
     });
+    _opened = everAll([
+      currentPage,
+      _chats.activeChatId,
+    ], (_) => _readyToType());
+    _readyToType();
+  }
+
+  /// On a computer one can type right away, without a click into the field. On
+  /// a phone the keyboard would cover half of the chat.
+  void _readyToType() {
+    if (ModelController.isPhone) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && currentPage.value == AppPage.chat) _focus.requestFocus();
+    });
   }
 
   @override
   void dispose() {
+    _opened.dispose();
     _scroll.dispose();
     _message.dispose();
     _focus.dispose();
@@ -185,6 +201,7 @@ class _ConversationState extends State<_Conversation> {
               onSent: () {
                 _follow = true;
                 _scrollToEnd();
+                _readyToType();
               },
             ),
           ),

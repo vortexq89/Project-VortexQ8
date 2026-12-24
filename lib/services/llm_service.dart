@@ -7,7 +7,7 @@ import 'package:get/get.dart';
 import 'package:llamadart/llamadart.dart';
 import 'package:path/path.dart' as p;
 
-import 'wakelock_service.dart';
+import '../models/file_size.dart';
 import 'chat_storage_service.dart';
 import 'device_memory.dart';
 import 'gguf_metadata.dart';
@@ -159,12 +159,6 @@ class LlmService extends GetxService {
     loadingProgress.value = 0.0;
     loadingStatusMsg.value = 'Preparing...';
 
-    // Enable wake lock during model loading (heavy memory operation)
-    WakelockService? wakelockService;
-    try {
-      wakelockService = Get.find<WakelockService>();
-    } catch (_) {}
-
     // Unload previous if any — MUST fully tear down engine + backend
     if (_engine != null || isLoaded.value) {
       loadingStatusMsg.value = 'Unloading previous model...';
@@ -206,7 +200,7 @@ class LlmService extends GetxService {
 
       // Get file size for display
       final fileSize = await file.length();
-      final sizeGb = (fileSize / (1024 * 1024 * 1024)).toStringAsFixed(1);
+      final sizeGb = (fileSize / bytesPerGb).toStringAsFixed(1);
       if (!isCancelled()) {
         loadingStatusMsg.value = 'Loading $sizeGb GB into memory...';
       }
@@ -293,10 +287,6 @@ class LlmService extends GetxService {
       contextTokens.value = contextSize;
       loadedContextSetting.value = contextSetting;
       log?.info('Model loaded successfully: $filename', source: 'LLM');
-
-      // Enable wake lock for inference on mobile (keeps app from being killed)
-      final modelName = p.basenameWithoutExtension(path);
-      await wakelockService?.enableForInference(modelName: modelName);
 
       // Brief delay to show 100%
       await Future.delayed(const Duration(milliseconds: 300));
@@ -653,12 +643,6 @@ class LlmService extends GetxService {
   Future<void> unloadModel() async {
     cancelLoading();
     await _afterEngineTasks(_fullTeardown);
-
-    // Disable wake lock when model is unloaded
-    try {
-      final wakelockService = Get.find<WakelockService>();
-      await wakelockService.disable();
-    } catch (_) {}
   }
 
   @override

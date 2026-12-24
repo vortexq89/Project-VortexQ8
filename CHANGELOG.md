@@ -15,6 +15,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Rename a chat, copy a whole chat as Markdown, and give one chat its own instructions.
 - "Answer again" for the last answer, and a Continue button when an answer ran out of room.
 - Each answer keeps its speed, in tokens a second.
+- On a computer, the message field is always ready to type in.
 
 **Answers**
 - Code in colors for its language, with a copy button.
@@ -46,12 +47,14 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 **Releases**
 - An installer and a portable version for Windows, a .deb package and an archive for Linux, an app for macOS, an APK for Android, and an unsigned IPA for iOS.
 - GitHub checks and tests every push, and builds every release.
+- An automatic test uses the real app on Windows, Linux and macOS: it downloads a small model, chats, looks something up in a document, stops an answer, switches to the graphics chip and asks through the API.
 
 ### Changed
 - The app is named Project VortexQ8 and has its own app id, so it can be installed next to the original.
 - Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
 - The number of processor threads follows the device. Leaving one core for drawing made answers 70% faster on a computer with four cores, and larger computers use more of theirs.
 - A long answer is drawn less often while it is written, so phones keep up.
+- A computer does not go to sleep while a model downloads, and the screen of a phone may turn off while a model is only loaded.
 
 ### Fixed
 - Every model was asked in the chat format of one model family. Each model now gets the format it was trained with, which gives better answers.
@@ -63,9 +66,13 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - A chat that became longer than the context could not be continued. The oldest messages are now left out.
 - Models that think before they answer showed their thoughts as part of the answer.
 - The speed counted the time to read the question, so it was too low.
+- Two chats that started at the same moment could replace each other.
 - Importing a model on a computer moved the file out of its folder. It is copied now, and a cancelled import leaves nothing behind.
-- A download that was refused or cut off could end up as a damaged model. The app now says what went wrong and continues where it stopped.
+- A download that was refused or cut off could end up as a damaged model, and one could wait forever for a server that went quiet. Downloads now go on by themselves when the connection is back, continue where they stopped, and say what went wrong.
+- A link that leads to a web page, for example to a login, no longer ends up as a model.
 - Two downloads at the same time could stop each other.
+- Android could stop a download in the background after another model was unloaded or the API was turned off. The notification says what the app is doing, and goes away when you close the app.
+- Models that you added yourself showed a smaller size than on Hugging Face. Sizes are now the same everywhere.
 - Models could not be downloaded on macOS, because the app was not allowed to use the network.
 - A new API port, and letting other devices connect, had no effect until the next start.
 

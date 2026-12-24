@@ -1,16 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../models/ai_model_info.dart';
-import '../models/download_state.dart';
+import '../models/file_size.dart';
 import 'app_directories.dart';
-import 'wakelock_service.dart';
+import 'file_download.dart';
 
 /// Manages model catalog, downloads, and local file discovery.
 class ModelManager extends GetxService {
@@ -18,11 +16,10 @@ class ModelManager extends GetxService {
   final downloadedModels =
       <String>[].obs; // filenames on-disk (list for reactivity)
 
-  // ── Download tracking (single reactive object) ─────────────
-  final activeDownloads = <String, DownloadState>{}.obs;
+  /// Downloads that are running, by the name of the file.
+  final downloads = <String, FileDownload>{}.obs;
   final tick = 0.obs; // force UI refresh counter
 
-  final _clients = <String, http.Client>{};
   late String _modelsDir;
 
   Future<ModelManager> init() async {
@@ -120,163 +117,44 @@ class ModelManager extends GetxService {
   bool isModelDownloaded(AiModelInfo model) =>
       downloadedModels.contains(model.filename);
 
-  /// Is this model currently downloading?
-  bool isDownloading(String filename) {
-    return activeDownloads.containsKey(filename) &&
-        activeDownloads[filename]!.isActive;
-  }
+  bool isDownloading(String filename) => downloads.containsKey(filename);
 
-  /// Get the download state for a model (or null).
-  DownloadState? getDownloadState(String filename) {
-    return activeDownloads[filename];
-  }
-
-  /// Download a model with real-time speed tracking.
-  /// Enables wake lock + foreground service to keep download alive.
+  /// Downloads [model], or continues an earlier try.
+  ///
+  /// Throws a [DownloadException], and ends without an error when cancelled.
   Future<void> downloadModel(AiModelInfo model) async {
-    if (isDownloading(model.filename)) return;
+    final filename = model.filename;
+    if (isDownloading(filename)) return;
 
-    // Enable wake lock + foreground service for download (fire and forget so UI updates instantly)
-    WakelockService? wakelockService;
-    try {
-      wakelockService = Get.find<WakelockService>();
-      wakelockService.enableForDownload(modelName: model.name);
-    } catch (e) {
-      debugPrint('WakelockService not available: $e');
-    }
-
-    // Initialize download state instantly
-    activeDownloads[model.filename] = DownloadState(
-      filename: model.filename,
-      totalBytes: model.sizeGb * 1024 * 1024 * 1024,
+    final path = getModelPath(model);
+    final part = File('$path.part');
+    final download = downloads[filename] = FileDownload(
+      Uri.parse(model.url),
+      part,
+      total: (model.sizeGb * bytesPerGb).round(),
+      onChange: (_) => _notifyUI(),
     );
     _notifyUI();
-
-    final filePath = getModelPath(model);
-    final partFile = File('$filePath.part');
-
     try {
-      final client = _clients[model.filename] = http.Client();
-      final request = http.Request('GET', Uri.parse(model.url));
-
-      // Support resume
-      int existingBytes = 0;
-      if (await partFile.exists()) {
-        existingBytes = await partFile.length();
-        request.headers['Range'] = 'bytes=$existingBytes-';
-      }
-
-      final response = await client.send(request);
-      if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
-        await partFile.delete();
-        throw Exception('The earlier download was damaged. Please try again.');
-      }
-      if (response.statusCode != HttpStatus.ok &&
-          response.statusCode != HttpStatus.partialContent) {
-        throw Exception(
-          'The server refused the download (error ${response.statusCode}).',
+      await download.run();
+      if (download.isCancelled) return;
+      // Some servers answer with a web page, for example to ask for a login.
+      final start = await part.openRead(0, 4).expand((bytes) => bytes).toList();
+      if (String.fromCharCodes(start) != 'GGUF') {
+        await part.delete();
+        throw const DownloadException(
+          'The link leads to something that is not a model file.',
         );
       }
-      // A server that can't resume sends the whole file again.
-      if (response.statusCode == HttpStatus.ok) existingBytes = 0;
-      final contentLength = response.contentLength ?? 0;
-      final totalBytes = (existingBytes + contentLength).toDouble();
-
-      // Update total from actual HTTP response
-      final state = activeDownloads[model.filename]!;
-      state.totalBytes = totalBytes > 0 ? totalBytes : state.totalBytes;
-      state.receivedBytes = existingBytes.toDouble();
-
-      final sink = partFile.openWrite(
-        mode: existingBytes > 0 ? FileMode.append : FileMode.write,
-      );
-
-      int receivedBytes = existingBytes;
-      final stopwatch = Stopwatch()..start();
-      int lastSpeedCheck = 0;
-      int lastSpeedBytes = existingBytes;
-
-      try {
-        await for (final chunk in response.stream) {
-          // Check if cancelled
-          if (state.isCancelled) break;
-
-          sink.add(chunk);
-          receivedBytes += chunk.length;
-          state.receivedBytes = receivedBytes.toDouble();
-
-          // Calculate speed every 500ms
-          if (stopwatch.elapsedMilliseconds - lastSpeedCheck > 500) {
-            final elapsed =
-                (stopwatch.elapsedMilliseconds - lastSpeedCheck) / 1000;
-            final bytesDelta = receivedBytes - lastSpeedBytes;
-            state.speedBytesPerSec = bytesDelta / elapsed;
-            lastSpeedCheck = stopwatch.elapsedMilliseconds;
-            lastSpeedBytes = receivedBytes;
-            _notifyUI(); // trigger rebuild
-
-            // Update foreground notification with progress
-            if (wakelockService != null && state.totalBytes > 0) {
-              final progress = state.receivedBytes / state.totalBytes;
-              final speedMb = (state.speedBytesPerSec / (1024 * 1024))
-                  .toStringAsFixed(1);
-              wakelockService.updateDownloadProgress(
-                modelName: model.name,
-                progress: progress,
-                speedText: '$speedMb MB/s',
-              );
-            }
-          }
-        }
-      } finally {
-        // An open file could not be continued later.
-        await sink.close();
-      }
-
-      if (!state.isCancelled) {
-        if (contentLength > 0 && receivedBytes < totalBytes) {
-          throw Exception(
-            'The connection was lost. Download again to continue where it '
-            'stopped.',
-          );
-        }
-        // Rename .part to final
-        await partFile.rename(filePath);
-        if (!downloadedModels.contains(model.filename)) {
-          downloadedModels.add(model.filename);
-        }
-      }
-
-      state.isActive = false;
-      activeDownloads.remove(model.filename);
-      _notifyUI();
-    } catch (e) {
-      final wasCancelled = activeDownloads[model.filename]?.isActive != true;
-      activeDownloads.remove(model.filename);
-      _notifyUI();
-      if (!wasCancelled) rethrow;
+      await part.rename(path);
+      if (!downloadedModels.contains(filename)) downloadedModels.add(filename);
     } finally {
-      _clients.remove(model.filename)?.close();
-
-      // Disable wake lock if no other downloads are active
-      if (activeDownloads.isEmpty) {
-        try {
-          await wakelockService?.disable();
-        } catch (_) {}
-      }
+      downloads.remove(filename);
+      _notifyUI();
     }
   }
 
-  /// Cancel an active download.
-  void cancelDownload(String filename) {
-    if (activeDownloads.containsKey(filename)) {
-      activeDownloads[filename]!.isCancelled = true;
-      activeDownloads[filename]!.isActive = false;
-    }
-    _clients.remove(filename)?.close();
-    activeDownloads.remove(filename);
-    _notifyUI();
-  }
+  void cancelDownload(String filename) => downloads[filename]?.cancel();
 
   /// Delete a downloaded model.
   Future<void> deleteModel(String filename) async {
@@ -457,8 +335,8 @@ class ModelManager extends GetxService {
 
   @override
   void onClose() {
-    for (final client in _clients.values) {
-      client.close();
+    for (final download in downloads.values) {
+      download.cancel();
     }
     super.onClose();
   }

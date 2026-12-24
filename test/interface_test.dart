@@ -207,6 +207,22 @@ void main() {
     expect(Get.find<ChatController>().chats, isEmpty);
   });
 
+  testWidgets('one can type right away on a computer', (tester) async {
+    await show(tester, _sizes['a computer']!);
+    await tester.pump();
+    final field = find.widgetWithText(TextField, 'Write a message');
+    final focus = tester.widget<TextField>(field).focusNode!;
+    expect(focus.hasFocus, isTrue);
+
+    currentPage.value = AppPage.models;
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+
+    currentPage.value = AppPage.chat;
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+  });
+
   testWidgets('a chat can be renamed and deleted', (tester) async {
     final chats = Get.find<ChatController>();
     chats.chats.add(exampleChat());

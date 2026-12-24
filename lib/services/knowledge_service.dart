@@ -5,13 +5,13 @@ import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:get/get.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../models/attachment_model.dart';
 import 'app_directories.dart';
 import 'attachment_reader.dart';
 import 'chat_storage_service.dart';
+import 'file_download.dart';
 import 'knowledge_search.dart';
 import 'log_service.dart';
 
@@ -92,33 +92,22 @@ class KnowledgeService extends GetxService {
       packs.firstWhereOrNull((pack) => pack.file == document.name);
 
   /// Downloads [pack] and adds it to the library.
-  Future<void> downloadPack(KnowledgePack pack, {http.Client? client}) async {
+  ///
+  /// Throws a [DownloadException] when it can't be downloaded.
+  Future<void> downloadPack(KnowledgePack pack) async {
     if (downloads.containsKey(pack.file)) return;
     downloads[pack.file] = 0;
-    final connection = client ?? http.Client();
     final part = File(p.join(_directory.path, '${pack.file}.download'));
     try {
-      final response = await connection.send(http.Request('GET', pack.url));
-      if (response.statusCode != HttpStatus.ok) {
-        throw AttachmentException(
-          'The server refused the download (error ${response.statusCode}).',
-        );
-      }
-      final sink = part.openWrite();
-      var received = 0;
-      try {
-        await for (final chunk in response.stream) {
-          sink.add(chunk);
-          received += chunk.length;
-          downloads[pack.file] = (received / pack.bytes).clamp(0.0, 1.0);
-        }
-      } finally {
-        await sink.close();
-      }
+      await FileDownload(
+        pack.url,
+        part,
+        total: pack.bytes,
+        onChange: (download) => downloads[pack.file] = download.progress,
+      ).run();
       await add(part.path, name: pack.file);
     } finally {
       downloads.remove(pack.file);
-      if (client == null) connection.close();
       if (await part.exists()) await part.delete();
     }
   }

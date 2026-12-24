@@ -45,6 +45,9 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:                # Tests the whole app with a real model
+    sdk: flutter
+  wakelock_plus_platform_interface: ^1.5.0  # For its test
   hive_generator: ^2.0.1           # Hive type adapter code gen
   build_runner: ^2.4.13            # Code generation runner
   flutter_lints: ^6.0.0

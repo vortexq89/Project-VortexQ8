@@ -3,7 +3,8 @@ import 'package:get/get.dart';
 
 import '../controllers/model_controller.dart';
 import '../models/ai_model_info.dart';
-import '../models/download_state.dart';
+import '../models/file_size.dart';
+import '../services/file_download.dart';
 import '../services/llm_service.dart';
 import '../services/model_manager.dart';
 import '../services/model_suggestions.dart';
@@ -33,7 +34,7 @@ class ModelTile extends StatelessWidget {
     return Obx(() {
       manager.tick.value; // Changes while something is downloading
       final filename = model.filename;
-      final download = manager.getDownloadState(filename);
+      final download = manager.downloads[filename];
       final isDownloaded = manager.downloadedModels.contains(filename);
       final isLoaded =
           llm.isLoaded.value &&
@@ -200,17 +201,43 @@ class ModelTile extends StatelessWidget {
     }
   }
 
-  Widget _progress(BuildContext context, DownloadState download) {
-    final started = download.receivedBytes > 0;
+  Widget _progress(BuildContext context, FileDownload download) {
+    if (download.received == 0) {
+      return _bar(
+        context,
+        null,
+        download.isInterrupted
+            ? 'No connection to ${download.url.host}. Trying again'
+            : 'Starting the download',
+      );
+    }
+    // Not every server says how large the file is.
+    final share = download.total > 0
+        ? '${(download.progress * 100).toInt()}% of '
+              '${formatSize(download.total)}'
+        : formatSize(download.received);
+    final speed = download.bytesPerSecond;
+    final secondsLeft = speed > 0
+        ? ((download.total - download.received) / speed).ceil()
+        : 0;
     return _bar(
       context,
-      started ? download.progress : null,
-      started
-          ? '${download.percent.toInt()}% of ${download.totalStr}, '
-                '${download.speedStr}, ${download.etaStr} left'
-          : 'Starting the download',
+      download.total > 0 ? download.progress : null,
+      download.isInterrupted
+          ? '$share. The connection was lost. Trying again'
+          : [
+              share,
+              if (speed > 0) '${formatSize(speed)}/s',
+              if (secondsLeft > 0) '${_duration(secondsLeft)} left',
+            ].join(', '),
     );
   }
+
+  static String _duration(int seconds) => switch (seconds) {
+    >= 3600 => '${seconds ~/ 3600}h ${seconds % 3600 ~/ 60}m',
+    >= 60 => '${seconds ~/ 60}m ${seconds % 60}s',
+    _ => '${seconds}s',
+  };
 
   Widget _bar(BuildContext context, double? value, String text) {
     return Padding(

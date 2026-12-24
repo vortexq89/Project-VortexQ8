@@ -145,7 +145,9 @@ flutter pub get
 flutter run --release -d windows   # or linux, macos, or the name of a phone
 ```
 
-The first build downloads the engine. `flutter test` runs the tests, and `dart format lib test` and `flutter analyze` have to be clean. The scripts in [`tool`](tool) make the installers.
+The first build downloads the engine. The scripts in [`tool`](tool) make the installers.
+
+Before you send a change, `dart format .` and `flutter analyze` have to be clean, and `flutter test` has to pass. `flutter test integration_test -d windows` (or `linux`, `macos`) uses the whole app like a person does, with a small real model of 105 MB.
 
 ## Contributing
 

@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../models/file_size.dart';
 import '../services/attachment_reader.dart';
 import '../services/knowledge_service.dart';
 import '../theme/app_theme.dart';
@@ -48,10 +49,7 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
       await _knowledge.downloadPack(pack);
       notify('${pack.name} is in your library.');
     } catch (e) {
-      final reason = e is AttachmentException
-          ? e.message
-          : 'Check your connection and try again.';
-      notify('${pack.name} was not downloaded. $reason', isError: true);
+      notify('${pack.name} was not downloaded. ${errorText(e)}', isError: true);
     }
   }
 
@@ -225,7 +223,3 @@ class _Row extends StatelessWidget {
     );
   }
 }
-
-String formatSize(int bytes) => bytes < 1024 * 1024
-    ? '${(bytes / 1024).ceil()} KB'
-    : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';

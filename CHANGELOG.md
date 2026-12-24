@@ -77,6 +77,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Android could stop a download in the background after another model was unloaded or the API was turned off. The notification says what the app is doing, and goes away when you close the app.
 - Models that you added yourself showed a smaller size than on Hugging Face. Sizes are now the same everywhere.
 - Models could not be downloaded on macOS, because the app was not allowed to use the network.
+- macOS 10.15 opened the app, but could not run a model. The app now asks for macOS 11, which the engine needs.
 - A new API port, and letting other devices connect, had no effect until the next start.
 
 ### Security

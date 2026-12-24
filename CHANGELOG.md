@@ -38,6 +38,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 **Settings**
 - The context length, from 2048 to 32768 tokens, or an automatic value for the device.
 - Graphics chips of Apple devices, through Metal.
+- The settings say when no graphics card is found and the processor does the work.
 
 **API**
 - A key, which the app makes by itself.
@@ -58,6 +59,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 ### Changed
 - The app is named Project VortexQ8 and has its own app id, so it can be installed next to the original.
 - Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
+- The Windows version is 576 MB smaller. It came with files for CUDA and OpenBLAS that it never used.
 - The number of processor threads follows the device. Leaving one core for drawing made answers 70% faster on a computer with four cores, and larger computers use more of theirs.
 - A long answer is drawn less often while it is written, so phones keep up.
 - "Answer again" starts at once. Before, the model read the whole chat a second time, which took 20 seconds for 1000 tokens on a computer without a graphics card.
@@ -69,6 +71,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Loading a model could wait forever at about 94%. It now fails with a message that says what to do.
 - Choosing another model during a load could leave the app loading forever.
 - A model that could not be loaded showed the words of the engine. The message now says what to do.
+- On Windows, no model could be loaded when the folder of the app or the name of the user had letters such as é, ß or Arabic ones.
 - Starting the app a second time opened an empty window. It now shows the window that is already open.
 - The app could close without a message while a model loaded. The next start now says what happened, and goes back to the processor when a graphics chip was in use.
 - Answers could repeat their end, or keep running in the background after they were stopped.

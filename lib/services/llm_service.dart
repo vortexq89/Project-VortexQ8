@@ -59,6 +59,10 @@ class LlmService extends GetxService {
   /// The setting the loaded model was loaded with, where 0 means automatic.
   final loadedContextSetting = 0.obs;
 
+  /// Whether the loaded model should use the graphics chip, but the engine
+  /// found none that it can use. The processor does the work then.
+  final isGraphicsMissing = false.obs;
+
   /// Context lengths offered in the settings.
   static const contextLengthOptions = [2048, 4096, 8192, 16384, 32768];
 
@@ -301,6 +305,13 @@ class LlmService extends GetxService {
         await storage.setModelBeingLoaded('');
       }
       progressTimer.cancel();
+      isGraphicsMissing.value =
+          parsedBackend != GpuBackend.cpu &&
+          userGpuLayers > 0 &&
+          await _engine!.getBackendName() == 'CPU';
+      if (isGraphicsMissing.value) {
+        log?.warn('No graphics chip found for $parsedBackend', source: 'LLM');
+      }
       _reader = await _readerFor(_engine!);
 
       if (isCancelled()) {

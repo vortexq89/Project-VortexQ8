@@ -119,6 +119,30 @@ void main() {
     await tester.pump();
     expect(find.text('Reload model'), findsNothing);
   });
+
+  testWidgets('says when there is no graphics card', (tester) async {
+    final llm = Get.put(LlmService());
+    llm.isLoaded.value = true;
+    storage.backendType = Platform.isMacOS ? 'metal' : 'vulkan';
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: ComputeSetting(storage: storage)),
+        ),
+      ),
+    );
+    final message = find.textContaining('found no graphics card');
+    expect(message, findsNothing);
+
+    llm.isGraphicsMissing.value = true;
+    await tester.pump();
+    expect(message, findsOneWidget);
+
+    await tester.tap(find.text('Processor'));
+    await tester.pump();
+    expect(message, findsNothing);
+    expect(find.text('Reload the model to use this'), findsOneWidget);
+  });
 }
 
 /// Builds the header of a GGUF file.

@@ -383,6 +383,11 @@ class _ComputeSettingState extends State<ComputeSetting> {
   @override
   Widget build(BuildContext context) {
     final llm = Get.find<LlmService>();
+    final warning = TextStyle(
+      fontSize: 13,
+      height: 1.45,
+      color: context.c.warning,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -410,21 +415,30 @@ class _ComputeSettingState extends State<ComputeSetting> {
                     'Some phones close the app when their graphics chip does '
                     'not support a model. The app then goes back to the '
                     'processor.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.45,
-                      color: context.c.warning,
-                    ),
+                    style: warning,
                   ),
                 ),
-              Obx(
-                () => llm.isLoaded.value && _isChanged
-                    ? TextButton(
-                        onPressed: llm.isGenerating.value ? null : _reload,
-                        child: const Text('Reload the model to use this'),
-                      )
-                    : const SizedBox.shrink(),
-              ),
+              Obx(() {
+                if (!llm.isLoaded.value) return const SizedBox.shrink();
+                if (_isChanged) {
+                  return TextButton(
+                    onPressed: llm.isGenerating.value ? null : _reload,
+                    child: const Text('Reload the model to use this'),
+                  );
+                }
+                if (!llm.isGraphicsMissing.value) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    'The app found no graphics card that it can use, so the '
+                    'processor does the work. A newer graphics driver may '
+                    'help.',
+                    style: warning,
+                  ),
+                );
+              }),
             ],
           ),
         ),

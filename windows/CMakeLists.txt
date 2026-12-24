@@ -95,7 +95,12 @@ set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime
-   PATTERN "native_assets.json" EXCLUDE)
+   PATTERN "native_assets.json" EXCLUDE
+   # The engine brings these for CUDA and OpenBLAS. The app uses neither, and
+   # they take 576 MB.
+   PATTERN "cudart*.dll" EXCLUDE
+   PATTERN "cublas*.dll" EXCLUDE
+   PATTERN "openblas.dll" EXCLUDE)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

@@ -9,13 +9,12 @@ import '../services/wakelock_service.dart';
 import '../services/log_service.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/model_controller.dart';
-import '../controllers/theme_controller.dart';
 
 /// Initial bindings — registers all services and controllers with GetX DI.
 class AppBindings extends Bindings {
   @override
   void dependencies() {
-    // ── Services (async init happens in splash) ──────────────────
+    // ── Services (started by StartScreen) ──────────────────
     Get.lazyPut(() => LlmService(), fenix: true);
     Get.lazyPut(() => ModelManager(), fenix: true);
     Get.lazyPut(() => ChatStorageService(), fenix: true);
@@ -25,9 +24,6 @@ class AppBindings extends Bindings {
     Get.lazyPut(() => LogService(), fenix: true);
 
     // ── Controllers ──────────────────────────────────────────────
-    Get.put(
-      ThemeController(),
-    ); // Put instead of lazyPut since we need theme immediately
     Get.lazyPut(() => ChatController(), fenix: true);
     Get.lazyPut(() => ModelController(), fenix: true);
   }

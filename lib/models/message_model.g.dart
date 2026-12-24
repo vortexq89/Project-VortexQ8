@@ -22,15 +22,19 @@ class MessageModelAdapter extends TypeAdapter<MessageModel> {
       timestamp: fields[2] as DateTime?,
       imageBase64: fields[3] as String?,
       imageMimeType: fields[4] as String?,
-      attachments:
-          fields[5] == null ? [] : (fields[5] as List).cast<AttachmentModel>(),
+      attachments: fields[5] == null
+          ? []
+          : (fields[5] as List).cast<AttachmentModel>(),
+      error: fields[6] as String?,
+      tokensPerSecond: fields[7] as double?,
+      isCut: fields[8] == null ? false : fields[8] as bool,
     );
   }
 
   @override
   void write(BinaryWriter writer, MessageModel obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(9)
       ..writeByte(0)
       ..write(obj.role)
       ..writeByte(1)
@@ -42,7 +46,13 @@ class MessageModelAdapter extends TypeAdapter<MessageModel> {
       ..writeByte(4)
       ..write(obj.imageMimeType)
       ..writeByte(5)
-      ..write(obj.attachments);
+      ..write(obj.attachments)
+      ..writeByte(6)
+      ..write(obj.error)
+      ..writeByte(7)
+      ..write(obj.tokensPerSecond)
+      ..writeByte(8)
+      ..write(obj.isCut);
   }
 
   @override

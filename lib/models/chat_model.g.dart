@@ -18,7 +18,7 @@ class ChatModelAdapter extends TypeAdapter<ChatModel> {
     };
     return ChatModel(
       id: fields[0] as String,
-      title: fields[1] as String? ?? 'New Chat',
+      title: fields[1] as String? ?? 'New chat',
       modelId: fields[2] as String? ?? '',
       systemPrompt: fields[3] as String? ?? '',
       messages: (fields[4] as List?)?.cast<MessageModel>() ?? [],

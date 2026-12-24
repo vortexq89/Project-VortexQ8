@@ -4,7 +4,8 @@ import 'package:get/get.dart';
 
 import '../services/attachment_reader.dart';
 import '../services/knowledge_service.dart';
-import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
 
 /// Lets the user choose which documents the AI can look things up in.
 class KnowledgeScreen extends StatefulWidget {
@@ -35,109 +36,196 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
         }
       }
     } catch (e) {
-      errors.add(e.toString());
+      errors.add(errorText(e));
     }
     if (!mounted) return;
     setState(() => _isAdding = false);
-    if (errors.isNotEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(errors.join('\n'))));
+    if (errors.isNotEmpty) notify(errors.join('\n'), isError: true);
+  }
+
+  Future<void> _download(KnowledgePack pack) async {
+    try {
+      await _knowledge.downloadPack(pack);
+      notify('${pack.name} is in your library.');
+    } catch (e) {
+      final reason = e is AttachmentException
+          ? e.message
+          : 'Check your connection and try again.';
+      notify('${pack.name} was not downloaded. $reason', isError: true);
     }
   }
 
-  Future<void> _remove(KnowledgeDocument document) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Remove from the library?'),
-        content: Text(document.name),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+  Future<void> _remove(KnowledgeDocument document, String name) async {
+    final confirmed = await confirm(
+      title: 'Remove from the library?',
+      message:
+          'The AI will no longer look things up in $name. '
+          'Your own copy of the file is not touched.',
+      action: 'Remove',
+      isDangerous: true,
     );
-    if (confirmed == true) await _knowledge.remove(document);
+    if (confirmed) await _knowledge.remove(document);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.bg,
-      appBar: AppBar(
-        backgroundColor: context.bg,
-        foregroundColor: context.text,
-        title: const Text('Knowledge Library', style: TextStyle(fontSize: 17)),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _isAdding ? null : _addFiles,
-        backgroundColor: AppColors.accent,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: Text(_isAdding ? 'Adding…' : 'Add files'),
-      ),
-      body: Obx(
-        () => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
-          children: [
-            SwitchListTile(
-              title: Text(
-                'Use in chats',
-                style: TextStyle(color: context.text, fontSize: 14),
-              ),
-              subtitle: Text(
-                'Looks up each question in these documents and gives the best '
-                'passages to the model. The chat shows what was used.',
-                style: TextStyle(color: context.textD, fontSize: 12),
-              ),
+    return PageFrame(
+      title: 'Knowledge',
+      description:
+          'Before each answer, the AI looks for passages about your question '
+          'in these documents. The search happens on this device.',
+      actions: [
+        FilledButton.icon(
+          onPressed: _isAdding ? null : _addFiles,
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: Text(_isAdding ? 'Adding' : 'Add files'),
+        ),
+      ],
+      children: [
+        Obx(
+          () => SettingRow(
+            title: 'Look things up while chatting',
+            isCompact: true,
+            child: Switch(
               value: _knowledge.isEnabled.value,
               onChanged: _knowledge.setEnabled,
-              activeThumbColor: AppColors.accent,
-              contentPadding: EdgeInsets.zero,
             ),
-            const SizedBox(height: 12),
-            if (_knowledge.documents.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Text(
-                  'Add books, manuals or notes on any subject, as text, '
-                  'Markdown or PDF files. They stay on this device.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: context.textM, fontSize: 14),
-                ),
-              ),
-            for (final document in _knowledge.documents)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Icons.menu_book_rounded, color: context.textM),
-                title: Text(
-                  document.name,
-                  style: TextStyle(color: context.text, fontSize: 14),
-                ),
-                subtitle: Text(
-                  _size(document.bytes),
-                  style: TextStyle(color: context.textD, fontSize: 12),
-                ),
-                trailing: IconButton(
-                  icon: Icon(Icons.delete_outline, color: context.textM),
-                  tooltip: 'Remove',
-                  onPressed: () => _remove(document),
-                ),
-              ),
-          ],
+          ),
         ),
+        const SizedBox(height: 28),
+        const SectionTitle('Your library'),
+        Obx(() {
+          if (_knowledge.documents.isEmpty) {
+            return _Row(
+              title: 'Nothing here yet',
+              description:
+                  'Add text files or PDFs of your own, or download a '
+                  'ready-made pack below.',
+            );
+          }
+          return Column(
+            children: [
+              for (final document in _knowledge.documents)
+                _documentRow(document),
+            ],
+          );
+        }),
+        Obx(() {
+          final packs = [
+            for (final pack in _knowledge.packs)
+              if (!_knowledge.hasPack(pack)) pack,
+          ];
+          if (packs.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 36),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionTitle('Ready-made packs'),
+                for (final pack in packs) _packRow(pack),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _documentRow(KnowledgeDocument document) {
+    final pack = _knowledge.packOf(document);
+    final name = pack?.name ?? document.name;
+    final size = formatSize(document.bytes);
+    return _Row(
+      title: name,
+      description: pack == null ? size : 'Ready-made pack, $size',
+      trailing: IconButton(
+        onPressed: () => _remove(document, name),
+        icon: const Icon(Icons.delete_outline_rounded),
+        tooltip: 'Remove $name',
       ),
     );
   }
 
-  String _size(int bytes) => bytes < 1024 * 1024
-      ? '${(bytes / 1024).ceil()} KB'
-      : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  Widget _packRow(KnowledgePack pack) {
+    final progress = _knowledge.downloads[pack.file];
+    return _Row(
+      title: pack.name,
+      description: pack.description,
+      progress: progress,
+      trailing: OutlinedButton(
+        onPressed: progress == null ? () => _download(pack) : null,
+        child: Text(
+          progress == null
+              ? 'Download ${formatSize(pack.bytes)}'
+              : '${(progress * 100).toInt()}%',
+        ),
+      ),
+    );
+  }
 }
+
+class _Row extends StatelessWidget {
+  final String title;
+  final String description;
+  final Widget? trailing;
+  final double? progress;
+
+  const _Row({
+    required this.title,
+    required this.description,
+    this.trailing,
+    this.progress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.c.line)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        color: context.c.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 16),
+              ?trailing,
+            ],
+          ),
+          if (progress != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: LinearProgressIndicator(value: progress, minHeight: 4),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String formatSize(int bytes) => bytes < 1024 * 1024
+    ? '${(bytes / 1024).ceil()} KB'
+    : '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';

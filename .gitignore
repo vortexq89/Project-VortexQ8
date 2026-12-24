@@ -1,24 +1,27 @@
-```
-# Dependencies
-.pub/
-.buildlog
-.flutter-plugins
-.flutter-plugin-dependencies
-.packages
-
-# Build outputs
-build/
+# Flutter and Dart
 .dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub/
+build/
+coverage/
+dist/
 
-# Environment
+# Editors
+.idea/
+.vscode/
+*.iml
+*.swp
+
+# Secrets
 .env
-.env.local
-*.env.*
+.env.*
+*.jks
+*.keystore
+key.properties
 
-# Logs
+# Logs and files of the system
 *.log
-
-# OS generated files
 .DS_Store
 Thumbs.db
-```

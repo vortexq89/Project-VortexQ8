@@ -27,6 +27,26 @@ const _maxPassageBytes = 1600;
 /// Questions with only one or two words must be covered completely.
 const _minCoverage = 0.5;
 
+/// A file with more passages than this has the words of almost any question
+/// somewhere, so a passage has to be about them there: its score must be this
+/// many times the weight of the question, or more for one or two words.
+const _largeFile = 1000;
+const _minFit = 1.1;
+const _minFitOfFewWords = 1.4;
+
+/// A question with fewer words about its subject is looked up together with the
+/// question before it, because "How do I remove it?" is about something that
+/// was named earlier.
+const _fewWords = 3;
+
+/// Long questions also describe the situation, and no passage is about all of
+/// that. It is enough when a passage covers as much as in a question with this
+/// many words.
+const _manyWords = 5;
+
+/// More words than this are not looked up. They would take a lot of memory.
+const _maxWords = 32;
+
 /// Common words that say little about the subject of a question.
 final _commonWords = {
   for (final word
@@ -41,37 +61,74 @@ final _commonWords = {
               'very want was way we were what when where which while who why '
               'will with work would write yes you your '
               // How to answer, rather than what about.
-              'answer brief briefly bullet detail detailed five four paragraph '
-              'question reply sentence short shortly simply three two'
+              'again another answer brief briefly bullet continue detail '
+              'detailed exactly example five four longer paragraph question '
+              'reply rewrite sentence short shorter shortly simpler simply '
+              'stopped sure three translate two'
           .split(' '))
     _hashWord(utf8.encode(word)),
 };
 
+/// Words that point to something said before.
+final _pointers = {
+  for (final word in 'it its one ones that them these they this those'.split(
+    ' ',
+  ))
+    _hashWord(utf8.encode(word)),
+};
+
+/// Words that often do, as in "And in Python?" or "Explain the last step".
+final _links = {
+  for (final word in 'also and but instead so the then'.split(' '))
+    _hashWord(utf8.encode(word)),
+};
+
 /// Finds the [count] passages in the text files at [paths] that fit
-/// [question] best, or none when nothing fits well.
+/// [question] best, or none when nothing fits well. The questions [earlier] in
+/// the chat help when this one is only understood together with them.
 ///
 /// Every search reads the files, which takes a moment but needs no index and
 /// keeps no text in memory. It blocks, so run it in another isolate.
 List<KnowledgePassage> searchKnowledge(
   List<String> paths,
   String question, {
+  List<String> earlier = const [],
   int count = 3,
 }) {
   final terms = <int, int>{};
-  _forEachWord(utf8.encode(question), (hash, _) {
-    if (_commonWords.contains(hash)) return;
+  final others = <int>{};
+  void addWords(String text) => _forEachWord(utf8.encode(text), (hash, _) {
+    if (_commonWords.contains(hash)) others.add(hash);
+    if (_commonWords.contains(hash) || terms.length >= _maxWords) return;
     terms.putIfAbsent(hash, () => terms.length);
   });
-  if (terms.isEmpty || count <= 0) return const [];
+
+  addWords(question);
+  final ownTerms = terms.length;
+  if (ownTerms == 0 || count <= 0) return const [];
+  final pointsBack = others.any(_pointers.contains);
+  final mayPointBack = others.any(_links.contains);
+  for (final text in earlier.reversed) {
+    if (terms.length >= _fewWords) break;
+    addWords(text);
+  }
 
   final scan = _Scan(terms);
   for (final (i, path) in paths.indexed) {
     scan.read(i, File(path).readAsBytesSync());
   }
 
-  return [
-    for (final match in scan.best(count)) _load(paths[match.file], match),
-  ];
+  for (final termCount in {
+    if (!pointsBack && !mayPointBack) ownTerms,
+    terms.length,
+    if (!pointsBack) ownTerms,
+  }) {
+    final found = scan.best(count, termCount);
+    if (found.isNotEmpty) {
+      return [for (final match in found) _load(paths[match.file], match)];
+    }
+  }
+  return const [];
 }
 
 KnowledgePassage _load(String path, _Match match) {
@@ -129,6 +186,7 @@ class _Match {
 class _Scan {
   final Map<int, int> terms;
   final matches = <_Match>[];
+  final largeFiles = <int>{};
   var passages = 0;
   var totalWords = 0;
 
@@ -141,6 +199,7 @@ class _Scan {
     var words = 0;
     var start = 0;
     var inCode = false;
+    final passagesBefore = passages;
 
     void close(int end) {
       if (words > 0) {
@@ -215,21 +274,25 @@ class _Scan {
       line = end + 1;
     }
     close(bytes.length);
+    if (passages - passagesBefore > _largeFile) largeFiles.add(file);
   }
 
   /// Ranks the matches with BM25, which favors rare words and short passages.
-  List<_Match> best(int count) {
+  /// Only looks at the first [termCount] words.
+  List<_Match> best(int count, int termCount) {
     if (matches.isEmpty) return const [];
     final weights = [
-      for (var i = 0; i < terms.length; i++)
+      for (var i = 0; i < termCount; i++)
         () {
           final found = matches.where((match) => match.counts[i] > 0).length;
           return log(1 + (passages - found + 0.5) / (found + 0.5));
         }(),
     ];
-    final needed =
-        (terms.length > 2 ? _minCoverage : 0.99) *
-        weights.reduce((a, b) => a + b);
+    final hasFewWords = termCount < _fewWords;
+    final weight =
+        weights.reduce((a, b) => a + b) * min(1, _manyWords / termCount);
+    final minCovered = (hasFewWords ? 0.99 : _minCoverage) * weight;
+    final minScore = (hasFewWords ? _minFitOfFewWords : _minFit) * weight;
     final averageWords = totalWords / passages;
 
     final scores = <(double, _Match)>[];
@@ -243,7 +306,10 @@ class _Scan {
         covered += weights[i];
         score += weights[i] * used * 2.2 / (used + length);
       }
-      if (covered >= needed) scores.add((score, match));
+      if (covered >= minCovered &&
+          (score >= minScore || !largeFiles.contains(match.file))) {
+        scores.add((score, match));
+      }
     }
     scores.sort((a, b) => b.$1.compareTo(a.$1));
     return [for (final (_, match) in scores.take(count)) match];

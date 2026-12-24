@@ -5,17 +5,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:portable_ai_flutter/models/attachment_model.dart';
-import 'package:portable_ai_flutter/models/chat_model.dart';
-import 'package:portable_ai_flutter/models/message_model.dart';
-import 'package:portable_ai_flutter/screens/knowledge_screen.dart';
-import 'package:portable_ai_flutter/services/attachment_reader.dart';
-import 'package:portable_ai_flutter/services/chat_storage_service.dart';
-import 'package:portable_ai_flutter/services/knowledge_search.dart';
-import 'package:portable_ai_flutter/services/knowledge_service.dart';
-import 'package:portable_ai_flutter/widgets/attachment_chip.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:project_vortexq8/models/attachment_model.dart';
+import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/models/message_model.dart';
+import 'package:project_vortexq8/screens/knowledge_screen.dart';
+import 'package:project_vortexq8/services/attachment_reader.dart';
+import 'package:project_vortexq8/services/chat_storage_service.dart';
+import 'package:project_vortexq8/services/knowledge_search.dart';
+import 'package:project_vortexq8/services/knowledge_service.dart';
+import 'package:project_vortexq8/widgets/attachment_chip.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory tempDir;
 
   setUp(() async {
@@ -78,6 +81,52 @@ Use the sc command to delete one.
       );
       expect(searchKnowledge([path], ''), isEmpty);
       expect(searchKnowledge([], 'rivers'), isEmpty);
+    });
+
+    test('understands a question together with the one before it', () {
+      final path = write('guide.txt', '''
+$filler
+
+# Services
+
+Create a Windows service with sc create.
+
+# Deleting services
+
+Remove a Windows service with sc delete.
+''');
+      List<String> find(String question, List<String> earlier) => [
+        for (final passage in searchKnowledge(
+          [path],
+          question,
+          earlier: earlier,
+        ))
+          passage.section,
+      ];
+      const first = 'How do I create a Windows service?';
+      expect(
+        find('How do I remove it?', ['Tell me about rivers', first]),
+        contains('Deleting services'),
+      );
+      expect(find('How do I remove it?', ['Tell me a joke']), isEmpty);
+      // About something else than the question before it
+      expect(find('gardens', [first]), hasLength(3));
+    });
+
+    test('leaves out a weak match in a large file', () {
+      final large = write(
+        'large.txt',
+        [
+          for (var i = 0; i < 1200; i++)
+            '# Topic $i\n\nPlain words about gardens and weather $i.',
+          '# Boxes\n\nA list of $filler with one capital letter, France.',
+        ].join('\n\n'),
+      );
+      const question = 'What is the capital of France?';
+      expect(searchKnowledge([large], question), isEmpty);
+
+      final small = write('small.txt', '$filler\n\nThe capital, in France.');
+      expect(searchKnowledge([large, small], question), hasLength(1));
     });
 
     test('searches several files, in any language', () {
@@ -177,12 +226,41 @@ The quokka page.
       expect(service.documents, isEmpty);
     });
 
+    test('downloads a ready-made pack', () async {
+      await init();
+      final pack = service.packs.firstWhere((p) => p.file == 'security.md');
+      expect(service.hasPack(pack), isFalse);
+
+      await service.downloadPack(
+        pack,
+        client: MockClient((request) async {
+          expect(request.url, pack.url);
+          return http.Response('# Quokka\n\nIt hops.', 200);
+        }),
+      );
+      expect(service.hasPack(pack), isTrue);
+      expect(service.downloads, isEmpty);
+
+      final broken = service.packs.firstWhere((p) => p.file == 'web.md');
+      await expectLater(
+        service.downloadPack(
+          broken,
+          client: MockClient((_) async => http.Response('Not found', 404)),
+        ),
+        throwsA(isA<AttachmentException>()),
+      );
+      expect(service.documents, hasLength(1));
+      expect(Directory('${tempDir.path}/knowledge').listSync(), hasLength(1));
+    });
+
     testWidgets('the library lists its documents', (tester) async {
       await tester.runAsync(() async {
         await init();
         await service.add(write('notes.md', 'text'));
       });
-      await tester.pumpWidget(const GetMaterialApp(home: KnowledgeScreen()));
+      await tester.pumpWidget(
+        const GetMaterialApp(home: Scaffold(body: KnowledgeScreen())),
+      );
       expect(find.text('notes.md'), findsOneWidget);
       expect(find.text('1 KB'), findsOneWidget);
     });
@@ -214,7 +292,7 @@ The quokka page.
         home: Scaffold(body: AttachmentChip(attachment: passage)),
       ),
     );
-    await tester.tap(find.text('guide.md › Services'));
+    await tester.tap(find.text('Services'));
     await tester.pumpAndSettle();
     expect(find.text('The whole passage.'), findsOneWidget);
   });

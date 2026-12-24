@@ -5,9 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:llamadart/llamadart.dart';
-import 'package:portable_ai_flutter/models/chat_model.dart';
-import 'package:portable_ai_flutter/services/chat_storage_service.dart';
-import 'package:portable_ai_flutter/services/llm_service.dart';
+import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/services/chat_storage_service.dart';
+import 'package:project_vortexq8/services/llm_service.dart';
 
 /// An engine whose background isolate died while starting.
 class _DeadBackend implements LlamaBackend {
@@ -19,15 +19,18 @@ class _DeadBackend implements LlamaBackend {
 }
 
 void main() {
+  test('leaves room for drawing on small computers', () {
+    expect([1, 2, 4].map(LlmService.threadsFor), [1, 1, 3]);
+    expect([8, 16, 32].map(LlmService.threadsFor), [4, 8, 12]);
+  });
+
   test('reports an engine that does not start', () async {
     await expectLater(
       LlmService.waitForEngine(
         _DeadBackend(),
         timeout: const Duration(milliseconds: 10),
       ),
-      throwsA(
-        predicate((e) => e.toString().contains('engine did not start')),
-      ),
+      throwsA(predicate((e) => e.toString().contains('engine did not start'))),
     );
   });
 

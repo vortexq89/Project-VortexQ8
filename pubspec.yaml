@@ -1,7 +1,7 @@
-name: portable_ai_flutter
-description: "Portable AI — Run uncensored local LLMs natively on any device."
+name: project_vortexq8
+description: "Private, uncensored AI that runs on your own device."
 publish_to: 'none'
-version: 1.1.0+2
+version: 1.0.0+1
 
 environment:
   sdk: ^3.11.4
@@ -30,12 +30,12 @@ dependencies:
   file_picker: ^8.1.7              # Cross-platform file/folder picker
   pdfium_flutter: ^0.2.3           # Read text from attached PDF files
 
-  # ── UI Helpers ───────────────────────────────────────────────────
-  flutter_markdown: ^0.7.6         # Render AI markdown responses
-  google_fonts: ^6.2.1             # Inter font (matching FastChatUI)
-  percent_indicator: ^4.2.4        # Download progress bars
-  flutter_animate: ^4.5.0          # Micro-animations
-  cupertino_icons: ^1.0.8
+  # ── Interface ───────────────────────────────────────────────────
+  flutter_markdown_plus: ^1.0.5    # Shows answers with formatting
+  markdown: ^7.3.0                 # Reads the code blocks in answers
+  highlight: ^0.7.0                # Colours code in answers
+  flutter_math_fork: ^0.7.4        # Draws the formulas in answers
+  url_launcher: ^6.3.1             # Opens links in the browser
 
   # ── Background / Wake Lock ─────────────────────────────────────
   wakelock_plus: ^1.2.10             # Keep screen on during downloads
@@ -61,4 +61,35 @@ hooks:
 flutter:
   uses-material-design: true
   assets:
+    - assets/icon.png
     - assets/models_catalog.json
+    - assets/knowledge_packs.json
+    - assets/fonts/OFL-BricolageGrotesque.txt
+    - assets/fonts/OFL-InstrumentSans.txt
+    - assets/fonts/OFL-JetBrainsMono.txt
+    - LICENSE
+  fonts:
+    - family: Bricolage Grotesque
+      fonts:
+        - asset: assets/fonts/BricolageGrotesque-600.ttf
+          weight: 600
+        - asset: assets/fonts/BricolageGrotesque-800.ttf
+          weight: 800
+    - family: Instrument Sans
+      fonts:
+        - asset: assets/fonts/InstrumentSans-400.ttf
+          weight: 400
+        - asset: assets/fonts/InstrumentSans-500.ttf
+          weight: 500
+        - asset: assets/fonts/InstrumentSans-600.ttf
+          weight: 600
+        - asset: assets/fonts/InstrumentSans-700.ttf
+          weight: 700
+        - asset: assets/fonts/InstrumentSans-Italic-400.ttf
+          style: italic
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-400.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-600.ttf
+          weight: 600

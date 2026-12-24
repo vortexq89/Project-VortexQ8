@@ -33,6 +33,13 @@ class AttachmentModel extends HiveObject {
   }) : fullLength = fullLength ?? text.length,
        usedLength = usedLength ?? text.length;
 
+  /// What to call this where there is little room: for a passage the heading
+  /// that it stands under, without the document.
+  String get shortName {
+    final document = isPassage ? name.indexOf(' › ') : -1;
+    return document < 0 ? name : name.substring(document + 3);
+  }
+
   bool get isComplete => usedLength >= fullLength;
 
   /// How much of the file the model was given, from 0 to 100.

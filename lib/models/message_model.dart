@@ -34,6 +34,18 @@ class MessageModel extends HiveObject {
   @HiveField(5, defaultValue: <AttachmentModel>[])
   final List<AttachmentModel> attachments;
 
+  /// Why no answer came, for an answer that failed.
+  @HiveField(6)
+  String? error;
+
+  /// How fast the answer was written.
+  @HiveField(7)
+  double? tokensPerSecond;
+
+  /// Whether the answer ended because there was no more room for it.
+  @HiveField(8, defaultValue: false)
+  bool isCut;
+
   MessageModel({
     required this.role,
     required this.content,
@@ -41,6 +53,9 @@ class MessageModel extends HiveObject {
     this.imageBase64,
     this.imageMimeType,
     this.attachments = const [],
+    this.error,
+    this.tokensPerSecond,
+    this.isCut = false,
   }) : timestamp = timestamp ?? DateTime.now();
 
   bool get isUser => role == MessageRole.user;

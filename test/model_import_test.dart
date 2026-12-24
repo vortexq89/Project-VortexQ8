@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:path/path.dart' as p;
-import 'package:portable_ai_flutter/services/model_manager.dart';
+import 'package:project_vortexq8/services/model_manager.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,6 +24,7 @@ void main() {
     );
     Hive.init(tempDir.path);
     await Hive.openBox('models_meta');
+    await Hive.openBox('settings');
     manager = await ModelManager().init();
 
     // Several read chunks, so cancelling part-way is possible.

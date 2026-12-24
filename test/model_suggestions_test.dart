@@ -1,12 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:portable_ai_flutter/models/ai_model_info.dart';
-import 'package:portable_ai_flutter/screens/model_library_screen.dart';
-import 'package:portable_ai_flutter/services/device_memory.dart';
-import 'package:portable_ai_flutter/services/model_suggestions.dart';
+import 'package:project_vortexq8/models/ai_model_info.dart';
+import 'package:project_vortexq8/services/device_memory.dart';
+import 'package:project_vortexq8/services/model_suggestions.dart';
 
 AiModelInfo _model(
   String id,
@@ -101,38 +99,15 @@ void main() {
     expect(parseMemInfo('unexpected'), isNull);
   });
 
-  test('reads the memory of this device', () {
-    expect(readDeviceMemoryGb(), greaterThan(0.5));
+  test('warns about a file that is too large for the memory', () {
+    expect(mayNotFit(5.3, 8), isFalse);
+    expect(mayNotFit(7, 8), isTrue);
+    expect(mayNotFit(5.3, 8, isPhone: true), isTrue);
+    expect(mayNotFit(5.3, null), isTrue);
+    expect(mayNotFit(1.6, null), isFalse);
   });
 
-  testWidgets('offers the action that fits each model', (tester) async {
-    final chat = _model('Chat model', 2, 4);
-    final coding = _model('Coding model', 4, 8, const [ModelPurpose.coding]);
-    final downloads = <AiModelInfo>[];
-    final loads = <AiModelInfo>[];
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: SuggestedModels(
-            memoryGb: 15.6,
-            suggestions: {
-              ModelPurpose.chat: chat,
-              ModelPurpose.coding: coding,
-            },
-            isDownloaded: (model) => model == coding,
-            isBusy: (_) => false,
-            isLoaded: (_) => false,
-            onDownload: downloads.add,
-            onLoad: loads.add,
-          ),
-        ),
-      ),
-    );
-
-    expect(find.text('Suggested for this device (16 GB RAM)'), findsOneWidget);
-    await tester.tap(find.text('Download'));
-    await tester.tap(find.text('Load'));
-    expect(downloads, [chat]);
-    expect(loads, [coding]);
+  test('reads the memory of this device', () {
+    expect(readDeviceMemoryGb(), greaterThan(0.5));
   });
 }

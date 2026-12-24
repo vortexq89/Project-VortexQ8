@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 
@@ -8,9 +6,10 @@ import '../models/chat_model.dart';
 import '../models/message_model.dart';
 import '../services/attachment_fitter.dart';
 import '../services/attachment_reader.dart';
-import '../services/llm_service.dart';
 import '../services/chat_storage_service.dart';
 import '../services/knowledge_service.dart';
+import '../services/llm_service.dart';
+import '../widgets/common.dart';
 
 class ChatController extends GetxController {
   final LlmService _llm = Get.find<LlmService>();
@@ -18,67 +17,66 @@ class ChatController extends GetxController {
   final KnowledgeService _knowledge = Get.find<KnowledgeService>();
 
   final chats = <ChatModel>[].obs;
+
+  /// The open chat, or null for a new one that has no messages yet.
   final activeChatId = RxnString();
-  final isGenerating = false.obs;
-  final streamedResponse = ''.obs;
+
+  /// The chat that an answer is being written in.
+  final generatingChatId = RxnString();
   final temperature = 0.7.obs;
+
+  /// Instructions for new chats.
   final systemPrompt = ''.obs;
 
   /// Files that will be sent with the next message.
   final pendingAttachments = <AttachmentModel>[].obs;
   final isReadingAttachments = false.obs;
 
-  StreamSubscription<String>? _genSub;
   int _lastAnswer = 0;
+
+  bool get isGenerating => generatingChatId.value != null;
 
   @override
   void onInit() {
     super.onInit();
-    _loadChats();
+    chats.value = _storage.getAllChats();
     temperature.value = _storage.defaultTemperature;
     systemPrompt.value = _storage.globalSystemPrompt;
   }
 
-  void _loadChats() {
-    chats.value = _storage.getAllChats();
-  }
+  ChatModel? get activeChat =>
+      chats.firstWhereOrNull((chat) => chat.id == activeChatId.value);
 
-  ChatModel? get activeChat {
-    if (activeChatId.value == null) return null;
-    try {
-      return chats.firstWhere((c) => c.id == activeChatId.value);
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Opens an empty chat. It is saved with its first message.
+  void newChat() => activeChatId.value = null;
 
-  /// Create a new chat and switch to it.
-  void newChat() {
-    final chat = ChatModel(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      systemPrompt: systemPrompt.value,
-    );
-    chats.insert(0, chat);
+  void openChat(String id) => activeChatId.value = id;
+
+  void renameChat(ChatModel chat, String title) {
+    if (title.trim().isEmpty) return;
+    chat.title = title.trim();
     _storage.saveChat(chat);
-    activeChatId.value = chat.id;
+    chats.refresh();
   }
 
-  /// Switch to an existing chat.
-  void switchChat(String id) {
-    activeChatId.value = id;
-    final chat = activeChat;
-    if (chat != null) {
-      systemPrompt.value = chat.systemPrompt;
-    }
+  /// Changes the instructions of one chat.
+  void setInstructions(ChatModel chat, String instructions) {
+    chat.systemPrompt = instructions.trim();
+    _storage.saveChat(chat);
   }
 
-  /// Delete a chat.
-  void deleteChat(String id) {
-    chats.removeWhere((c) => c.id == id);
-    _storage.deleteChat(id);
-    if (activeChatId.value == id) {
-      activeChatId.value = chats.isNotEmpty ? chats.first.id : null;
-    }
+  Future<void> deleteChat(String id) async {
+    if (generatingChatId.value == id) stopGeneration();
+    chats.removeWhere((chat) => chat.id == id);
+    if (activeChatId.value == id) newChat();
+    await _storage.deleteChat(id);
+  }
+
+  Future<void> deleteAllChats() async {
+    stopGeneration();
+    chats.clear();
+    newChat();
+    await _storage.deleteAllChats();
   }
 
   /// Let the user pick files to send with the next message.
@@ -102,114 +100,203 @@ class ChatController extends GetxController {
         }
       }
     } catch (e) {
-      errors.add(e.toString());
+      errors.add(errorText(e));
     } finally {
       isReadingAttachments.value = false;
     }
-    if (errors.isNotEmpty) {
-      Get.snackbar(
-        'Not Attached',
-        errors.join('\n'),
-        snackPosition: SnackPosition.TOP,
-      );
-    }
+    if (errors.isNotEmpty) notify(errors.join('\n'), isError: true);
   }
 
-  void removeAttachment(AttachmentModel attachment) {
-    pendingAttachments.remove(attachment);
-  }
+  void removeAttachment(AttachmentModel attachment) =>
+      pendingAttachments.remove(attachment);
 
-  /// Send a user message and stream AI response.
+  /// Sends a message in the open chat and streams the answer.
   Future<void> sendMessage(String text, {String? modelFilename}) async {
+    if (isGenerating) return;
     if (text.trim().isEmpty && pendingAttachments.isEmpty) return;
-    final chat = activeChat;
-    if (chat == null) return;
 
-    // Add user message
-    final userMsg = MessageModel(
-      role: MessageRole.user,
-      content: text.trim(),
-      attachments: pendingAttachments.toList(),
+    var chat = activeChat;
+    if (chat == null) {
+      chat = ChatModel(id: _newId(), systemPrompt: systemPrompt.value);
+      chats.insert(0, chat);
+      activeChatId.value = chat.id;
+    }
+    chat.messages.add(
+      MessageModel(
+        role: MessageRole.user,
+        content: text.trim(),
+        attachments: pendingAttachments.toList(),
+      ),
     );
     pendingAttachments.clear();
-    chat.messages.add(userMsg);
     chat.autoTitle();
-    chat.updatedAt = DateTime.now();
+    if (modelFilename != null) chat.modelId = modelFilename;
+    await _answer(chat);
+  }
 
-    // Lock model to this chat on first message
-    if (chat.modelId.isEmpty && modelFilename != null) {
-      chat.modelId = modelFilename;
+  /// Writes the last answer of the open chat again.
+  Future<void> regenerate() async {
+    final chat = activeChat;
+    if (chat == null || isGenerating) return;
+    if (chat.messages.lastOrNull?.isAssistant ?? false) {
+      chat.messages.removeLast();
     }
+    if (chat.messages.lastOrNull?.isUser ?? false) await _answer(chat);
+  }
 
-    _storage.saveChat(chat);
-    chats.refresh();
+  /// Asks for the rest of an answer that ran out of room.
+  Future<void> continueAnswer() =>
+      sendMessage('Continue exactly where you stopped.');
 
-    final earlierMessages = chat.messages
-        .where((m) => !m.isSystem && m != userMsg)
-        .map(_withoutPassages)
-        .toList();
-    final chatSystemPrompt = chat.systemPrompt.isNotEmpty
-        ? chat.systemPrompt
-        : systemPrompt.value;
+  /// Answers the last message of [chat].
+  Future<void> _answer(ChatModel chat) async {
+    final question = chat.messages.last;
+    question.attachments.removeWhere((attachment) => attachment.isPassage);
+    final earlier = [
+      for (final message in chat.messages)
+        if (message != question && !message.isSystem && message.error == null)
+          _withoutPassages(message),
+    ];
 
-    // Start generation
     final answer = ++_lastAnswer;
-    isGenerating.value = true;
-    streamedResponse.value = '';
-
-    final aiMsg = MessageModel(role: MessageRole.assistant, content: '');
-    chat.messages.add(aiMsg);
-    chats.refresh();
+    generatingChatId.value = chat.id;
+    final reply = MessageModel(role: MessageRole.assistant, content: '');
+    chat.messages.add(reply);
+    _save(chat);
 
     try {
       final contextSize = await _llm.getContextSize();
-      userMsg.attachments.addAll(
-        await _knowledge.findPassages(userMsg.content, contextSize),
+      question.attachments.addAll(
+        await _knowledge.findPassages(
+          question.content,
+          contextSize,
+          earlier: [
+            for (final message in earlier)
+              if (message.isUser) message.content,
+          ],
+        ),
       );
-      final messages = [...earlierMessages, userMsg];
+      final messages = [...earlier, question];
       await fitAttachments(
         messages,
-        systemPrompt: chatSystemPrompt,
+        systemPrompt: chat.systemPrompt,
         contextSize: contextSize,
         countTokens: _llm.countTokens,
       );
+      await _dropOldest(messages, chat.systemPrompt, contextSize);
       chats.refresh();
-      if (!isGenerating.value) return; // Stopped while preparing the files
+      // Stopped while the files were being prepared
+      if (answer != _lastAnswer || !isGenerating) return;
 
       final stream = _llm.generate(
-        messages: messages.map((m) => m.toLlamaMessage()).toList(),
-        systemPrompt: chatSystemPrompt,
+        messages: [for (final message in messages) message.toLlamaMessage()],
+        systemPrompt: chat.systemPrompt,
         temperature: temperature.value,
       );
-
+      final sinceShown = Stopwatch()..start();
       await for (final token in stream) {
-        aiMsg.content += token;
-        if (answer == _lastAnswer) streamedResponse.value = aiMsg.content;
-        // Throttle UI refreshes
-        chats.refresh();
+        reply.content += token;
+        // Drawing a long answer takes a while, so it is drawn less often. A
+        // phone could not keep up otherwise.
+        if (sinceShown.elapsedMilliseconds >= reply.content.length ~/ 40) {
+          chats.refresh();
+          sinceShown.reset();
+        }
+      }
+      if (_llm.lastGenerationSpeed.value > 0) {
+        reply.tokensPerSecond = _llm.lastGenerationSpeed.value;
+      }
+      reply.isCut = _llm.lastAnswerWasCut.value;
+      if (reply.content.trim().isEmpty && isGenerating) {
+        reply.error = 'The model ended without an answer.';
       }
     } catch (e) {
-      if (aiMsg.content.isEmpty) {
-        aiMsg.content = '⚠ Error: ${e.toString()}';
-      }
+      reply.error = errorText(e);
     } finally {
-      // Clean up any trailing stop tokens or whitespace
-      aiMsg.content = aiMsg.content
-          .replaceAll(RegExp(
-            r'<\|end\|>|<\|eot_id\|>|<\|endoftext\|>|<\|im_end\|>|<\|im_start\|>'
-            r'|<end_of_turn>|<start_of_turn>|<\|assistant\|>|<\|user\|>|<\|system\|>'
-            r'|<\|pad\|>|</s>|<s>|\[INST\]|\[/INST\]|\[end\]'
-          ), '')
-          .trim();
-      // A stopped answer can end after the next one has started.
-      if (answer == _lastAnswer) {
-        isGenerating.value = false;
-        streamedResponse.value = '';
+      reply.content = reply.content.trim();
+      if (reply.content.isEmpty && reply.error == null) {
+        reply.error = 'Stopped before the answer started.';
       }
-      chat.updatedAt = DateTime.now();
-      _storage.saveChat(chat);
-      chats.refresh();
+      // A stopped answer can end after the next one has started.
+      if (answer == _lastAnswer) generatingChatId.value = null;
+      // It may have been deleted while it was being written.
+      if (chats.contains(chat)) _save(chat);
     }
+  }
+
+  /// Leaves out the oldest messages when a long chat no longer fits.
+  Future<void> _dropOldest(
+    List<MessageModel> messages,
+    String instructions,
+    int contextSize,
+  ) async {
+    if (contextSize <= 0) return;
+    Future<int> size(String text) async => await _llm.countTokens(text) + 16;
+
+    final room = contextSize - contextSize ~/ 4 - await size(instructions);
+    var used = 0;
+    var first = messages.length;
+    while (first > 0) {
+      used += await size(messages[first - 1].toLlamaMessage()['content']!);
+      if (used > room) break;
+      first--;
+    }
+    // The question itself always stays, and the chat has to start with one.
+    final question = messages.length - 1;
+    first = first.clamp(0, question);
+    while (first < question && !messages[first].isUser) {
+      first++;
+    }
+    final asked = question - 2;
+    if (first < question || asked < 0 || !messages[asked].isUser) {
+      messages.removeRange(0, first);
+      return;
+    }
+
+    // Not even the last answer fits. Its end is what a question is most often
+    // about, above all when it has to be continued.
+    final left = room - await size(messages.last.toLlamaMessage()['content']!);
+    if (left < 200) {
+      messages.removeRange(0, question);
+      return;
+    }
+    messages.replaceRange(0, question, [
+      await _shortened(messages[asked], left ~/ 4, keepsEnd: false),
+      await _shortened(messages[asked + 1], left * 3 ~/ 4, keepsEnd: true),
+    ]);
+  }
+
+  /// The start or the end of [message], in about [tokens] tokens.
+  Future<MessageModel> _shortened(
+    MessageModel message,
+    int tokens, {
+    required bool keepsEnd,
+  }) async {
+    var text = message.content;
+    final share = tokens / (await _llm.countTokens(text) + 16);
+    if (share < 1) {
+      final length = (text.length * share).floor();
+      text = keepsEnd
+          ? '…${text.substring(text.length - length)}'
+          : '${text.substring(0, length)}…';
+    }
+    return MessageModel(role: message.role, content: text);
+  }
+
+  /// An id that no other chat has.
+  String _newId() {
+    var id = DateTime.now().microsecondsSinceEpoch;
+    while (chats.any((chat) => chat.id == '$id')) {
+      id++;
+    }
+    return '$id';
+  }
+
+  void _save(ChatModel chat) {
+    chat.updatedAt = DateTime.now();
+    _storage.saveChat(chat);
+    chats.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    chats.refresh();
   }
 
   /// Leaves out what was looked up for an earlier question, to save room.
@@ -222,42 +309,20 @@ class ChatController extends GetxController {
     ],
   );
 
-  /// Stop current generation.
   void stopGeneration() {
+    if (!isGenerating) return;
     _llm.stopGeneration();
-    isGenerating.value = false;
+    generatingChatId.value = null;
   }
 
-  /// Update the system prompt for the active chat.
-  void updateSystemPrompt(String prompt) {
-    systemPrompt.value = prompt;
-    final chat = activeChat;
-    if (chat != null) {
-      chat.systemPrompt = prompt;
-      _storage.saveChat(chat);
-    }
-  }
-
-  /// Set and persist the global system prompt.
-  void setGlobalSystemPrompt(String prompt) {
+  /// Sets the instructions for new chats.
+  void setSystemPrompt(String prompt) {
     systemPrompt.value = prompt;
     _storage.globalSystemPrompt = prompt;
   }
 
-  /// Clear global system prompt.
-  void clearGlobalSystemPrompt() {
-    systemPrompt.value = '';
-    _storage.globalSystemPrompt = '';
-  }
-
-  void updateTemperature(double temp) {
-    temperature.value = temp;
-    _storage.defaultTemperature = temp;
-  }
-
-  @override
-  void onClose() {
-    _genSub?.cancel();
-    super.onClose();
+  void setTemperature(double value) {
+    temperature.value = value;
+    _storage.defaultTemperature = value;
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi' show Abi;
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:llamadart/llamadart.dart';
@@ -8,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'wakelock_service.dart';
 import 'chat_storage_service.dart';
+import 'device_memory.dart';
 import 'gguf_metadata.dart';
 import 'log_service.dart';
 
@@ -23,6 +25,9 @@ class LlmService extends GetxService {
   final lastGenerationTokens = 0.obs;
   final lastGenerationSpeed = 0.0.obs;
 
+  /// Whether the last answer ended because there was no more room for it.
+  final lastAnswerWasCut = false.obs;
+
   /// Context length of the loaded model in tokens, or 0 when none is loaded.
   final contextTokens = 0.obs;
 
@@ -36,9 +41,13 @@ class LlmService extends GetxService {
   /// this is not set, which makes memory use grow quickly with long contexts.
   static const _batchSize = 512;
 
-  /// Context length used when the user has not chosen one.
-  static int get automaticContextLength =>
-      Platform.isAndroid || Platform.isIOS ? 2048 : 4096;
+  /// Context length used when the user has not chosen one. A longer one needs
+  /// more memory.
+  static final int automaticContextLength = Platform.isAndroid || Platform.isIOS
+      ? 2048
+      : (readDeviceMemoryGb() ?? 0) >= 12
+      ? 8192
+      : 4096;
 
   /// Resolves the [requested] context length, where 0 means automatic, without
   /// going past what the model was trained for ([modelLimit]).
@@ -51,6 +60,19 @@ class LlmService extends GetxService {
   }
 
   // ── Loading progress tracking ──────────────────────────────
+  /// How many threads to use with [cores] logical cores.
+  ///
+  /// All threads wait for the slowest one. Where there are few cores, one is
+  /// left for drawing the answer, which made answers 70% faster on four cores.
+  /// Phones have few fast cores and get hot, so they use four. Computers mostly
+  /// have two logical cores for each real one, and more threads than real cores
+  /// make a model slower.
+  static int threadsFor(int cores) {
+    if (cores <= 4) return max(cores - 1, 1);
+    if (Platform.isAndroid || Platform.isIOS) return 4;
+    return (cores ~/ 2).clamp(4, 12);
+  }
+
   final isLoadingModel = false.obs;
   final loadingProgress = 0.0.obs; // 0.0 to 1.0
   final loadingStatusMsg = ''.obs;
@@ -67,8 +89,8 @@ class LlmService extends GetxService {
     return p.basename(path);
   }
 
-  String get publicModelId {
-    final filename = loadedModelFilename;
+  /// What a model is called in the API.
+  static String publicId(String filename) {
     if (filename.isEmpty) return 'local';
     final stem = filename.toLowerCase().endsWith('.gguf')
         ? filename.substring(0, filename.length - 5)
@@ -119,7 +141,9 @@ class LlmService extends GetxService {
     }
 
     LogService? log;
-    try { log = Get.find<LogService>(); } catch (_) {}
+    try {
+      log = Get.find<LogService>();
+    } catch (_) {}
 
     // Verify file exists first
     final file = File(path);
@@ -220,33 +244,31 @@ class LlmService extends GetxService {
         contextSetting,
         modelLimit: await readGgufContextLength(path),
       );
-      GpuBackend parsedBackend;
-      switch (storage.backendType) {
-        case 'vulkan':
-          parsedBackend = GpuBackend.vulkan;
-          break;
-        case 'opencl':
-          parsedBackend = GpuBackend.opencl;
-          break;
-        default:
-          parsedBackend = GpuBackend.cpu;
-      }
+      final parsedBackend = switch (storage.backendType) {
+        'vulkan' => GpuBackend.vulkan,
+        'opencl' => GpuBackend.opencl,
+        'metal' => GpuBackend.metal,
+        _ => GpuBackend.cpu,
+      };
 
       // Read gpu layers
       final userGpuLayers = storage.gpuLayers;
 
-      // Optimize threads: 4 for both generation and batch processing to keep memory stable.
+      final threads = threadsFor(Platform.numberOfProcessors);
       final params = ModelParams(
         contextSize: contextSize,
         batchSize: _batchSize,
         microBatchSize: _batchSize,
-        gpuLayers: userGpuLayers, 
+        gpuLayers: userGpuLayers,
         preferredBackend: parsedBackend,
-        numberOfThreads: Platform.numberOfProcessors > 4 ? 4 : 0, 
-        numberOfThreadsBatch: Platform.numberOfProcessors > 4 ? 4 : 0,
+        numberOfThreads: threads,
+        numberOfThreadsBatch: threads,
       );
 
-      log?.info('Backend=$parsedBackend, GPU layers=$userGpuLayers, ctx=$contextSize, threads=${Platform.numberOfProcessors > 4 ? 4 : 0}', source: 'LLM');
+      log?.info(
+        'Backend=$parsedBackend, GPU layers=$userGpuLayers, ctx=$contextSize, threads=$threads',
+        source: 'LLM',
+      );
 
       // Running out of memory or a GPU driver fault closes the app without an
       // error, so leave a note that explains it at the next start.
@@ -298,7 +320,7 @@ class LlmService extends GetxService {
           throw Exception(
             'Not enough RAM to load this model. '
             'Choose a shorter context length in Settings, or try a smaller '
-            'model (e.g. Gemma 2 2B at 1.6 GB).',
+            'model, such as Gemma 2 2B (1.6 GB).',
           );
         }
       }
@@ -331,8 +353,8 @@ class LlmService extends GetxService {
     loadingStatusMsg.value = '';
   }
 
-  /// Tokens/patterns the model may emit that should be stripped from output.
-  /// Covers ChatML, Llama, Gemma, Phi, Mistral, and other common formats.
+  /// Markers that end an answer. A model writes them as text when its chat
+  /// template is missing or wrong.
   static final _stopPatterns = RegExp(
     r'<\|end\|>'
     r'|<\|eot_id\|>'
@@ -341,6 +363,8 @@ class LlmService extends GetxService {
     r'|<\|im_start\|>'
     r'|<end_of_turn>'
     r'|<start_of_turn>'
+    r'|<turn\|>'
+    r'|<\|turn>'
     r'|<\|assistant\|>'
     r'|<\|user\|>'
     r'|<\|system\|>'
@@ -387,10 +411,7 @@ class LlmService extends GetxService {
   /// engine can miss the request and keep writing, which blocks everything
   /// that is asked next. This calls [stop] and waits for the engine instead.
   @visibleForTesting
-  static Stream<T> stopBeforeCancel<T>(
-    Stream<T> source,
-    void Function() stop,
-  ) {
+  static Stream<T> stopBeforeCancel<T>(Stream<T> source, void Function() stop) {
     final finished = Completer<void>();
     var cancelled = false;
     late final StreamController<T> controller;
@@ -430,47 +451,87 @@ class LlmService extends GetxService {
     _stopRequested = false;
   }
 
-  /// Generate a streaming response.
+  /// Streams the answer to a chat, without the model's private reasoning.
+  ///
   /// [messages] is a list of {role, content} maps.
-  /// [systemPrompt] is prepended as a system message.
-  /// Returns a Stream of String tokens.
   Stream<String> generate({
     required List<Map<String, String>> messages,
     String? systemPrompt,
     double temperature = 0.7,
-  }) async* {
-    await _waitForTurn();
-
-    isGenerating.value = true;
-    tokensPerSecond.value = 0.0;
-    final stopwatch = Stopwatch()..start();
-    int tokenCount = 0;
-
-    try {
-      final engine = _engine!;
-      final prompt = _buildPrompt(messages, systemPrompt);
-      final tokens = stopBeforeCancel(
-        engine.generate(prompt),
-        engine.cancelGeneration,
-      ).map((token) {
-        tokenCount++;
-        if (stopwatch.elapsedMilliseconds > 0) {
-          tokensPerSecond.value =
-              tokenCount / (stopwatch.elapsedMilliseconds / 1000);
-        }
-        return token;
-      });
-
-      yield* untilStopPattern(tokens);
-    } finally {
-      stopwatch.stop();
-      lastGenerationTokens.value = tokenCount;
-      lastGenerationSpeed.value = tokensPerSecond.value;
-      isGenerating.value = false;
-    }
+  }) {
+    final answer = generateChatCompletion(
+      messages: [
+        if (systemPrompt != null && systemPrompt.isNotEmpty)
+          LlamaChatMessage.fromText(
+            role: LlamaChatRole.system,
+            text: systemPrompt,
+          ),
+        for (final message in messages)
+          LlamaChatMessage.fromText(
+            role: message['role'] == 'assistant'
+                ? LlamaChatRole.assistant
+                : LlamaChatRole.user,
+            text: message['content'] ?? '',
+          ),
+      ],
+      params: GenerationParams(
+        // An answer may take all the room that is left in the context.
+        maxTokens: contextTokens.value > 0
+            ? contextTokens.value
+            : GenerationParams().maxTokens,
+        temp: temperature,
+        topP: 0.95,
+        minP: 0.05,
+      ),
+    );
+    return untilStopPattern(withoutThoughts(answer));
   }
 
-  /// Generate a chat completion using llamadart's chat-template API.
+  static const _thoughtMarkers = {
+    '<think>': '</think>',
+    '<|channel>': '<channel|>',
+  };
+
+  /// Leaves out reasoning that a model writes before its answer.
+  @visibleForTesting
+  static Stream<String> withoutThoughts(Stream<String> tokens) async* {
+    var buffer = '';
+    String? end;
+    var isAnswer = false;
+
+    await for (final token in tokens) {
+      if (isAnswer) {
+        yield token;
+        continue;
+      }
+      buffer = (buffer + token).trimLeft();
+      while (buffer.isNotEmpty) {
+        if (end != null) {
+          final index = buffer.indexOf(end);
+          if (index < 0) break;
+          // Another thought can follow, so what comes next is checked again.
+          buffer = buffer.substring(index + end.length).trimLeft();
+          end = null;
+          continue;
+        }
+        final marker = _thoughtMarkers.keys
+            .where(buffer.startsWith)
+            .firstOrNull;
+        if (marker != null) {
+          end = _thoughtMarkers[marker];
+          continue;
+        }
+        // Too short to tell
+        if (_thoughtMarkers.keys.any((m) => m.startsWith(buffer))) break;
+        isAnswer = true;
+        yield buffer;
+        break;
+      }
+    }
+    if (!isAnswer && end == null && buffer.isNotEmpty) yield buffer;
+  }
+
+  /// Streams an answer, using the chat template that comes with the model.
   Stream<String> generateChatCompletion({
     required List<LlamaChatMessage> messages,
     GenerationParams params = const GenerationParams(),
@@ -479,13 +540,21 @@ class LlmService extends GetxService {
 
     isGenerating.value = true;
     tokensPerSecond.value = 0.0;
-    final stopwatch = Stopwatch()..start();
-    int tokenCount = 0;
+    lastAnswerWasCut.value = false;
+    // Starts with the first token, since reading the question is not writing.
+    final writing = Stopwatch();
+    var tokenCount = 0;
 
     try {
       final engine = _engine!;
       final chunks = stopBeforeCancel(
-        engine.create(messages, params: params, toolChoice: ToolChoice.none),
+        engine.create(
+          messages,
+          // One token at a time, so that the answer appears evenly.
+          params: params.copyWith(streamBatchTokenThreshold: 1),
+          toolChoice: ToolChoice.none,
+          enableThinking: false,
+        ),
         engine.cancelGeneration,
       );
       await for (final chunk in chunks) {
@@ -494,17 +563,42 @@ class LlmService extends GetxService {
         if (content == null || content.isEmpty) continue;
 
         tokenCount++;
-        if (stopwatch.elapsedMilliseconds > 0) {
+        writing.start();
+        if (tokenCount > 1 && writing.elapsedMilliseconds > 0) {
           tokensPerSecond.value =
-              tokenCount / (stopwatch.elapsedMilliseconds / 1000);
+              (tokenCount - 1) / (writing.elapsedMilliseconds / 1000);
         }
         yield content;
       }
+      writing.stop();
+      if (!_stopRequested) {
+        lastAnswerWasCut.value =
+            tokenCount >= params.maxTokens ||
+            await _isContextFull(messages, tokenCount);
+      }
     } finally {
-      stopwatch.stop();
       lastGenerationTokens.value = tokenCount;
       lastGenerationSpeed.value = tokensPerSecond.value;
       isGenerating.value = false;
+    }
+  }
+
+  /// Whether [messages] and an answer of [answerTokens] fill the context.
+  Future<bool> _isContextFull(
+    List<LlamaChatMessage> messages,
+    int answerTokens,
+  ) async {
+    try {
+      final prompt = await _engine!.chatTemplate(
+        messages,
+        toolChoice: ToolChoice.none,
+        enableThinking: false,
+      );
+      // Some tokens arrive together, so the count can be a little too low.
+      final used = (prompt.tokenCount ?? 0) + answerTokens * 1.02;
+      return used >= contextTokens.value - 8;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -565,31 +659,6 @@ class LlmService extends GetxService {
       final wakelockService = Get.find<WakelockService>();
       await wakelockService.disable();
     } catch (_) {}
-  }
-
-  /// Build a single prompt string from chat messages.
-  String _buildPrompt(
-    List<Map<String, String>> messages,
-    String? systemPrompt,
-  ) {
-    final buffer = StringBuffer();
-
-    if (systemPrompt != null && systemPrompt.isNotEmpty) {
-      buffer.writeln('<|system|>');
-      buffer.writeln(systemPrompt);
-      buffer.writeln('<|end|>');
-    }
-
-    for (final msg in messages) {
-      final role = msg['role'] ?? 'user';
-      final content = msg['content'] ?? '';
-      buffer.writeln('<|$role|>');
-      buffer.writeln(content);
-      buffer.writeln('<|end|>');
-    }
-
-    buffer.writeln('<|assistant|>');
-    return buffer.toString();
   }
 
   @override

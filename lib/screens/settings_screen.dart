@@ -1,813 +1,259 @@
 import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
-import '../theme/app_colors.dart';
 import '../controllers/chat_controller.dart';
-import '../controllers/theme_controller.dart';
 import '../controllers/model_controller.dart';
-import '../services/llm_service.dart';
-import '../services/local_api_server_service.dart';
-import '../services/model_manager.dart';
+import '../controllers/theme_controller.dart';
+import '../main.dart' show appName, appRepository, appVersion;
 import '../services/background_optimizer_service.dart';
 import '../services/chat_storage_service.dart';
+import '../services/llm_service.dart';
+import '../services/model_manager.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import '../widgets/message_view.dart' show openLink;
+import '../widgets/vortex_mark.dart';
+import 'logs_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
-  /// When true, no Scaffold — just the body content for embedding in tabs.
-  final bool embedded;
-
-  const SettingsScreen({super.key, this.embedded = false});
+  const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (embedded) {
-      return _SettingsBody(showBackButton: false);
-    }
-    return Scaffold(
-      backgroundColor: context.bg,
-      body: _SettingsBody(showBackButton: true),
-    );
-  }
-}
-
-class _SettingsBody extends StatelessWidget {
-  final bool showBackButton;
-
-  const _SettingsBody({this.showBackButton = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final chatCtrl = Get.find<ChatController>();
-    final modelManager = Get.find<ModelManager>();
-    final themeCtrl = Get.find<ThemeController>();
-    final apiServer = Get.find<LocalApiServerService>();
     final storage = Get.find<ChatStorageService>();
+    final chats = Get.find<ChatController>();
+    final models = Get.find<ModelController>();
+    final manager = Get.find<ModelManager>();
+    final theme = Get.find<ThemeController>();
+    const gap = SizedBox(height: 36);
 
-    return Column(
+    return PageFrame(
+      title: 'Settings',
       children: [
-        // ── Top bar ──────────────────────────────────
-        Container(
-          padding: EdgeInsets.only(
-            top: showBackButton ? MediaQuery.of(context).padding.top : 0,
-            left: 4,
-            right: 4,
-          ),
-          decoration: BoxDecoration(
-            color: context.bg,
-            border: Border(
-              bottom: BorderSide(color: context.border, width: 0.5),
-            ),
-          ),
-          child: SizedBox(
-            height: 52,
-            child: Row(
+        const SectionTitle('Answers'),
+        const _Instructions(),
+        SettingRow(
+          title: 'Creativity',
+          description:
+              'Low values give careful answers that vary little. High values '
+              'give surprising ones. Also called temperature.',
+          child: Obx(
+            () => Row(
               children: [
-                if (showBackButton)
-                  IconButton(
-                    icon: Icon(Icons.arrow_back_rounded, color: context.text),
-                    onPressed: () => Get.back(),
+                Expanded(
+                  child: Slider(
+                    value: chats.temperature.value.clamp(0.0, 2.0),
+                    max: 2,
+                    divisions: 20,
+                    label: chats.temperature.value.toStringAsFixed(1),
+                    onChanged: chats.setTemperature,
                   ),
-                if (!showBackButton) const SizedBox(width: 16),
-                Text(
-                  'Settings',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: context.text,
-                  ),
+                ),
+                SizedBox(
+                  width: 32,
+                  child: Text(chats.temperature.value.toStringAsFixed(1)),
                 ),
               ],
             ),
           ),
         ),
-
-        // ── Body ─────────────────────────────────────
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              // ── Appearance ────────────────────────────────
-              _sectionHeader(context, 'Appearance'),
-              const SizedBox(height: 12),
-              _card(
-                context,
-                child: Obx(
-                  () => SwitchListTile(
-                    title: Text(
-                      'Dark Mode',
-                      style: TextStyle(color: context.text, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      themeCtrl.isDarkMode
-                          ? 'Using dark theme'
-                          : 'Using light theme',
-                      style: TextStyle(color: context.textD, fontSize: 12),
-                    ),
-                    secondary: Icon(
-                      themeCtrl.isDarkMode
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                      color: context.textM,
-                    ),
-                    value: themeCtrl.isDarkMode,
-                    onChanged: (val) => themeCtrl.toggleTheme(),
-                    activeThumbColor: AppColors.accent,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                  ),
-                ),
+        SettingRow(
+          title: 'Context length',
+          description:
+              'How much of a chat and its files the model can keep in mind. '
+              'Longer uses more memory.',
+          child: ContextLengthSetting(storage: storage),
+        ),
+        gap,
+        const SectionTitle('Performance'),
+        ComputeSetting(storage: storage),
+        gap,
+        const SectionTitle('App'),
+        SettingRow(
+          title: 'Appearance',
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Obx(
+              () => SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+                  ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                  ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                ],
+                selected: {theme.mode.value},
+                onSelectionChanged: (modes) => theme.setMode(modes.first),
               ),
-
-              if (Platform.isAndroid) ...[
-                const SizedBox(height: 12),
-                _card(
-                  context,
-                  child: ListTile(
-                    title: Text(
-                      'Battery Optimization',
-                      style: TextStyle(color: context.text, fontSize: 14),
-                    ),
-                    subtitle: Text(
-                      'Disable to prevent background killing',
-                      style: TextStyle(color: context.textD, fontSize: 12),
-                    ),
-                    trailing: FutureBuilder<bool>(
-                      future: BackgroundOptimizerService.isOptimizationDisabled(),
-                      builder: (context, snapshot) {
-                        final disabled = snapshot.data ?? false;
-                        if (disabled) {
-                          return const Icon(Icons.check_circle_rounded,
-                              color: AppColors.green, size: 20);
-                        }
-                        return const Icon(Icons.arrow_forward_ios_rounded,
-                            size: 14, color: AppColors.orange);
-                      },
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
-                    ),
-                    onTap: () async {
-                      await BackgroundOptimizerService.openBatterySettings();
-                      // Ignore setState, it will rebuild on next visit
-                    },
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 28),
-
-              // ── System Prompt ─────────────────────────────
-              _sectionHeader(context, 'Global System Prompt'),
-              const SizedBox(height: 8),
-              Text(
-                'Applied to all new chats. Existing chats keep their own prompt.',
-                style: TextStyle(fontSize: 12, color: context.textD),
-              ),
-              const SizedBox(height: 12),
-              Obx(
-                () => TextField(
-                  controller:
-                      TextEditingController(text: chatCtrl.systemPrompt.value)
-                        ..selection = TextSelection.fromPosition(
-                          TextPosition(
-                            offset: chatCtrl.systemPrompt.value.length,
-                          ),
-                        ),
-                  maxLines: 4,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: context.text,
-                    height: 1.5,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'e.g. You are a helpful assistant...',
-                    hintStyle: TextStyle(color: context.textD),
-                    filled: true,
-                    fillColor: context.bgInput,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: context.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: context.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.accent),
-                    ),
-                  ),
-                  onChanged: (v) => chatCtrl.setGlobalSystemPrompt(v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () {
-                    chatCtrl.clearGlobalSystemPrompt();
-                    Get.snackbar(
-                      'Cleared',
-                      'Global system prompt removed.',
-                      snackPosition: SnackPosition.BOTTOM,
-                    );
-                  },
-                  icon: const Icon(Icons.clear_rounded, size: 16),
-                  style: TextButton.styleFrom(foregroundColor: AppColors.red),
-                  label: const Text(
-                    'Clear Prompt',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Temperature ───────────────────────────────
-              _sectionHeader(context, 'Temperature'),
-              const SizedBox(height: 12),
-              _card(
-                context,
-                child: Obx(
-                  () => Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.thermostat_rounded,
-                          size: 20,
-                          color: context.textM,
-                        ),
-                        Expanded(
-                          child: Slider(
-                            value: chatCtrl.temperature.value,
-                            min: 0.0,
-                            max: 2.0,
-                            divisions: 20,
-                            activeColor: AppColors.accent,
-                            inactiveColor: context.border,
-                            label: chatCtrl.temperature.value.toStringAsFixed(
-                              1,
-                            ),
-                            onChanged: (v) => chatCtrl.updateTemperature(v),
-                          ),
-                        ),
-                        Container(
-                          width: 44,
-                          alignment: Alignment.center,
-                          child: Text(
-                            chatCtrl.temperature.value.toStringAsFixed(1),
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: context.text,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Knowledge ─────────────────────────────────
-              _sectionHeader(context, 'Knowledge'),
-              const SizedBox(height: 8),
-              _card(
-                context,
-                child: ListTile(
-                  leading: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.menu_book_rounded,
-                        size: 18, color: AppColors.accent),
-                  ),
-                  title: Text(
-                    'Knowledge Library',
-                    style: TextStyle(color: context.text, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    'Documents the AI can look things up in',
-                    style: TextStyle(color: context.textD, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.arrow_forward_ios_rounded,
-                      size: 14, color: context.textD),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  onTap: () => Get.toNamed('/knowledge'),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Hardware Configuration ──────────────────────────
-              _sectionHeader(context, 'Hardware Configuration'),
-              const SizedBox(height: 8),
-              _HardwareSettingsCard(storage: storage),
-
-              const SizedBox(height: 28),
-
-              // ── Context Length ────────────────────────────
-              _sectionHeader(context, 'Context Length'),
-              const SizedBox(height: 8),
-              Text(
-                'How much of the conversation the model can use at once. '
-                'Longer contexts need more memory.',
-                style: TextStyle(fontSize: 12, color: context.textD),
-              ),
-              const SizedBox(height: 12),
-              _card(context, child: ContextLengthSetting(storage: storage)),
-
-              const SizedBox(height: 28),
-
-              // ── Local API Server ──────────────────────────
-              _sectionHeader(context, 'Local API Server'),
-              const SizedBox(height: 8),
-              Text(
-                'Expose the loaded model to OpenAI-compatible local clients.',
-                style: TextStyle(fontSize: 12, color: context.textD),
-              ),
-              const SizedBox(height: 12),
-              _card(
-                context,
-                child: Obx(() {
-                  final running = apiServer.isRunning.value;
-                  final starting = apiServer.isStarting.value;
-                  final ready = apiServer.hasLoadedModel;
-                  final busy = apiServer.isBusy;
-                  final statusText = starting
-                      ? 'Starting'
-                      : running
-                      ? ready
-                            ? busy
-                                  ? 'Busy'
-                                  : 'Running'
-                            : 'No model loaded'
-                      : 'Stopped';
-                  final statusColor = running && ready
-                      ? AppColors.green
-                      : running
-                      ? AppColors.orange
-                      : context.textD;
-
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SwitchListTile(
-                          title: Text(
-                            'Local API server',
-                            style: TextStyle(color: context.text, fontSize: 14),
-                          ),
-                          subtitle: Text(
-                            'OpenAI base URL: ${apiServer.baseUrl}',
-                            style: TextStyle(
-                              color: context.textD,
-                              fontSize: 12,
-                            ),
-                          ),
-                          secondary: Icon(
-                            Icons.api_rounded,
-                            color: running ? AppColors.accent : context.textM,
-                          ),
-                          value: running,
-                          onChanged: starting
-                              ? null
-                              : (enabled) async {
-                                  try {
-                                    if (enabled) {
-                                      await apiServer.start();
-                                    } else {
-                                      await apiServer.stop();
-                                    }
-                                  } catch (e) {
-                                    Get.snackbar(
-                                      'Local API Error',
-                                      e.toString(),
-                                      snackPosition: SnackPosition.BOTTOM,
-                                    );
-                                  }
-                                },
-                          activeThumbColor: AppColors.accent,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        const SizedBox(height: 12),
-                        SwitchListTile(
-                          title: Text(
-                            'Allow External Connections',
-                            style: TextStyle(color: context.text, fontSize: 14),
-                          ),
-                          subtitle: Text(
-                            'Listen on 0.0.0.0 instead of localhost',
-                            style: TextStyle(
-                              color: context.textD,
-                              fontSize: 12,
-                            ),
-                          ),
-                          value: apiServer.allInterfaces.value,
-                          onChanged: starting
-                              ? null
-                              : (enabled) async {
-                                  try {
-                                    await apiServer.setAllInterfaces(enabled);
-                                  } catch (e) {
-                                    Get.snackbar(
-                                      'Settings Error',
-                                      e.toString(),
-                                      snackPosition: SnackPosition.BOTTOM,
-                                    );
-                                  }
-                                },
-                          activeThumbColor: AppColors.orange,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        if (apiServer.allInterfaces.value)
-                          Container(
-                            margin: const EdgeInsets.only(top: 4, bottom: 8),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: AppColors.orange.withOpacity(0.1),
-                              border: Border.all(color: AppColors.orange.withOpacity(0.3)),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.warning_amber_rounded, size: 16, color: AppColors.orange),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Anyone on your network can access your loaded model.',
-                                    style: TextStyle(fontSize: 11, color: context.text),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            _statusChip(context, statusText, statusColor),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: FutureBuilder<String?>(
-                                future: apiServer.allInterfaces.value
-                                    ? apiServer.getDeviceIp()
-                                    : Future.value(null),
-                                builder: (context, snapshot) {
-                                  String url = apiServer.baseUrl;
-                                  if (apiServer.allInterfaces.value && snapshot.hasData) {
-                                    url = 'http://${snapshot.data}:${apiServer.port.value}/v1';
-                                  }
-                                  return SelectableText(
-                                    url,
-                                    style: TextStyle(
-                                      color: context.text,
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  );
-                                }
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          key: ValueKey('api-port-${apiServer.port.value}'),
-                          initialValue: apiServer.port.value.toString(),
-                          keyboardType: TextInputType.number,
-                          style: TextStyle(color: context.text, fontSize: 13),
-                          decoration: InputDecoration(
-                            labelText: 'Port',
-                            helperText:
-                                'Use API key "local" in clients that require one.',
-                            labelStyle: TextStyle(color: context.textM),
-                            helperStyle: TextStyle(
-                              color: context.textD,
-                              fontSize: 11,
-                            ),
-                            filled: true,
-                            fillColor: context.bgInput,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: BorderSide(color: context.border),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: BorderSide(color: context.border),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: const BorderSide(
-                                color: AppColors.accent,
-                              ),
-                            ),
-                          ),
-                          onFieldSubmitted: (value) async {
-                            final parsed = int.tryParse(value.trim());
-                            if (parsed == null ||
-                                parsed < 1024 ||
-                                parsed > 65535) {
-                              Get.snackbar(
-                                'Invalid Port',
-                                'Choose a port from 1024 to 65535.',
-                                snackPosition: SnackPosition.BOTTOM,
-                              );
-                              return;
-                            }
-                            try {
-                              await apiServer.setPort(parsed);
-                              Get.snackbar(
-                                'Local API Updated',
-                                'Base URL is ${apiServer.baseUrl}',
-                                snackPosition: SnackPosition.BOTTOM,
-                              );
-                            } catch (e) {
-                              Get.snackbar(
-                                'Local API Error',
-                                e.toString(),
-                                snackPosition: SnackPosition.BOTTOM,
-                              );
-                            }
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {
-                              Get.toNamed('/api-endpoints');
-                            },
-                            icon: const Icon(Icons.api_rounded, size: 18),
-                            label: const Text('Sample Endpoints & Testing'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: context.text,
-                              side: BorderSide(color: context.border),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (apiServer.errorMessage.value.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            apiServer.errorMessage.value,
-                            style: const TextStyle(
-                              color: AppColors.red,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  );
-                }),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Storage ───────────────────────────────────
-              _sectionHeader(context, 'Storage'),
-              const SizedBox(height: 12),
-              _card(
-                context,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.folder_outlined,
-                        size: 20,
-                        color: context.textM,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          modelManager.modelsDir,
-                          style: TextStyle(fontSize: 13, color: context.text),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 28),
-
-              // ── Danger Zone ───────────────────────────────
-              _sectionHeader(context, 'Danger Zone'),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.delete_forever_rounded, size: 18),
-                label: const Text(
-                  'Delete All Chats',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                ),
-                onPressed: () {
-                  Get.dialog(
-                    AlertDialog(
-                      backgroundColor: context.bgPanel,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      title: Text(
-                        'Delete All Chats?',
-                        style: TextStyle(color: context.text),
-                      ),
-                      content: Text(
-                        'This cannot be undone.',
-                        style: TextStyle(color: context.textM),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Get.back(),
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(color: context.textD),
-                          ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () {
-                            chatCtrl.chats.clear();
-                            chatCtrl.activeChatId.value = null;
-                            Get.back();
-                            Get.snackbar(
-                              'Done',
-                              'All chats deleted.',
-                              snackPosition: SnackPosition.BOTTOM,
-                            );
-                          },
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.red,
-                            elevation: 0,
-                          ),
-                          child: const Text(
-                            'Delete All',
-                            style: TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.red,
-                  side: const BorderSide(color: AppColors.red),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-              
-              OutlinedButton.icon(
-                icon: const Icon(Icons.cleaning_services_rounded, size: 18),
-                label: const Text(
-                  'Clear Temporary Cache',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                ),
-                onPressed: () => Get.find<ModelController>().clearCache(),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: context.text,
-                  side: BorderSide(color: context.border),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 40),
-
-              // ── About ─────────────────────────────────────
-              Center(
-                child: Column(
-                  children: [
-                    Text(
-                      'Uncensored Local AI v2.0.0',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: context.textM,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Powered by llamadart + llama.cpp',
-                      style: TextStyle(fontSize: 11, color: context.textD),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // ── App Logs ──────────────────────────────────
-              _sectionHeader(context, 'Debugging'),
-              const SizedBox(height: 8),
-              _card(
-                context,
-                child: ListTile(
-                  leading: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.orange.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.article_outlined,
-                        size: 18, color: AppColors.orange),
-                  ),
-                  title: Text(
-                    'App Logs',
-                    style: TextStyle(color: context.text, fontSize: 14),
-                  ),
-                  subtitle: Text(
-                    'View logs, errors & share with developers',
-                    style: TextStyle(color: context.textD, fontSize: 12),
-                  ),
-                  trailing: Icon(Icons.arrow_forward_ios_rounded,
-                      size: 14, color: context.textD),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  onTap: () => Get.toNamed('/logs'),
-                ),
-              ),
-
-              const SizedBox(height: 32),
-            ],
+            ),
           ),
         ),
+        SettingRow(
+          title: 'Models folder',
+          description: manager.canChooseFolder
+              ? 'Files in the old folder stay there when you change it.'
+              : null,
+          child: Obx(() {
+            manager.tick.value; // Changes with the folder
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SelectableText(
+                  manager.modelsDir,
+                  style: TextStyle(
+                    fontFamily: AppFonts.code,
+                    fontFeatures: AppFonts.codeFeatures,
+                    fontSize: 13,
+                    height: 1.5,
+                    color: context.c.muted,
+                  ),
+                ),
+                if (manager.canChooseFolder) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: () => _changeFolder(manager),
+                    child: const Text('Change folder'),
+                  ),
+                ],
+              ],
+            );
+          }),
+        ),
+        if (Platform.isAndroid)
+          SettingRow(
+            title: 'Background use',
+            description:
+                'Android may stop downloads and answers when the screen is '
+                'off, unless battery optimization is off for this app.',
+            child: _button(
+              'Open battery settings',
+              BackgroundOptimizerService.openBatterySettings,
+            ),
+          ),
+        if (ModelController.isPhone)
+          SettingRow(
+            title: 'Temporary files',
+            description: 'Copies that were left behind by the file picker.',
+            child: _button('Delete temporary files', models.clearCache),
+          ),
+        SettingRow(
+          title: 'Chats',
+          description: 'They are only saved on this device.',
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: context.c.danger,
+              ),
+              onPressed: () => _deleteChats(chats),
+              child: const Text('Delete all chats'),
+            ),
+          ),
+        ),
+        SettingRow(
+          title: 'Logs',
+          description: 'Useful when something does not work.',
+          child: _button('Open logs', () => Get.to(() => const LogsScreen())),
+        ),
+        gap,
+        const _About(),
       ],
     );
   }
 
-  Widget _sectionHeader(BuildContext context, String text) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: context.textM,
-        letterSpacing: 0.3,
-      ),
-    );
+  Widget _button(String label, VoidCallback onPressed) => Align(
+    alignment: Alignment.centerLeft,
+    child: OutlinedButton(onPressed: onPressed, child: Text(label)),
+  );
+
+  Future<void> _changeFolder(ModelManager manager) async {
+    try {
+      final folder = await FilePicker.platform.getDirectoryPath();
+      if (folder == null) return;
+      await manager.changeFolder(folder);
+      if (manager.modelsDir != folder) {
+        notify(
+          'The app is on a portable drive and keeps using its Shared folder.',
+        );
+      }
+    } catch (e) {
+      notify('The folder was not changed. ${errorText(e)}', isError: true);
+    }
   }
 
-  Widget _card(BuildContext context, {required Widget child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.bgPanel,
-        border: Border.all(color: context.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: child,
+  Future<void> _deleteChats(ChatController chats) async {
+    final confirmed = await confirm(
+      title: 'Delete all chats?',
+      message: 'This cannot be undone. Models and settings stay.',
+      action: 'Delete all chats',
+      isDangerous: true,
     );
+    if (!confirmed) return;
+    await chats.deleteAllChats();
+    notify('All chats deleted.');
+  }
+}
+
+/// Instructions that every new chat starts with.
+class _Instructions extends StatefulWidget {
+  const _Instructions();
+
+  @override
+  State<_Instructions> createState() => _InstructionsState();
+}
+
+class _InstructionsState extends State<_Instructions> {
+  final _chats = Get.find<ChatController>();
+  late final _text = TextEditingController(text: _chats.systemPrompt.value);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
   }
 
-  Widget _statusChip(BuildContext context, String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          color: color,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-        ),
+  @override
+  Widget build(BuildContext context) {
+    return SettingRow(
+      title: 'Instructions',
+      description:
+          'What every new chat starts with. Each chat can have its own, in the '
+          'menu next to its name.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _text,
+            minLines: 5,
+            maxLines: 10,
+            style: const TextStyle(fontSize: 14, height: 1.5),
+            decoration: const InputDecoration(hintText: 'No instructions'),
+            onChanged: _chats.setSystemPrompt,
+          ),
+          Obx(() {
+            final isDefault =
+                _chats.systemPrompt.value ==
+                ChatStorageService.defaultSystemPrompt;
+            if (isDefault) return const SizedBox.shrink();
+            return Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () {
+                  _text.text = ChatStorageService.defaultSystemPrompt;
+                  _chats.setSystemPrompt(_text.text);
+                },
+                child: const Text('Use the original instructions'),
+              ),
+            );
+          }),
+        ],
       ),
     );
   }
 }
 
-/// Lets the user choose the context length used the next time a model loads.
 class ContextLengthSetting extends StatefulWidget {
   final ChatStorageService storage;
 
@@ -825,367 +271,254 @@ class _ContextLengthSettingState extends State<ContextLengthSetting> {
     widget.storage.contextLength = value;
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final llm = Get.find<LlmService>();
+    final note = TextStyle(fontSize: 13, height: 1.45, color: context.c.muted);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final value in [0, ...LlmService.contextLengthOptions])
+              ChoiceChip(
+                label: Text(value == 0 ? 'Automatic' : '$value'),
+                selected: _selected == value,
+                showCheckmark: false,
+                onSelected: (_) => _select(value),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          _selected == 0
+              ? 'Automatic uses ${LlmService.automaticContextLength} tokens '
+                    'on this device, or less if the model supports less.'
+              : '$_selected tokens, or less if the model supports less.',
+          style: note,
+        ),
+        Obx(() {
+          final tokens = llm.contextTokens.value;
+          if (!llm.isLoaded.value || tokens == 0) {
+            return const SizedBox.shrink();
+          }
+          final mayReload = !llm.isGenerating.value;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Loaded model is using $tokens tokens.', style: note),
+              if (_selected != llm.loadedContextSetting.value)
+                TextButton(
+                  onPressed: mayReload ? reloadModel : null,
+                  child: const Text('Reload model'),
+                ),
+            ],
+          );
+        }),
+      ],
+    );
+  }
+}
+
+/// Loads the current model again, so that a changed setting takes effect.
+Future<void> reloadModel() async {
+  final filename = Get.find<LlmService>().loadedModelFilename;
+  if (filename.isEmpty) return;
+  await Get.find<ModelController>().loadModel(filename);
+}
+
+/// Chooses what does the computing, and how much of it the GPU does.
+class ComputeSetting extends StatefulWidget {
+  final ChatStorageService storage;
+
+  const ComputeSetting({super.key, required this.storage});
+
+  @override
+  State<ComputeSetting> createState() => _ComputeSettingState();
+}
+
+class _ComputeSettingState extends State<ComputeSetting> {
+  /// More layers than any model in the catalog has, which means all of them.
+  static const _allLayers = 99;
+
+  static final Map<String, String> _choices = {
+    'cpu': 'Processor',
+    if (Platform.isMacOS || Platform.isIOS) 'metal': 'Graphics (Metal)',
+    if (Platform.isWindows || Platform.isLinux) 'vulkan': 'Graphics (Vulkan)',
+    if (Platform.isAndroid) ...{'vulkan': 'Vulkan', 'opencl': 'OpenCL'},
+  };
+
+  late String _backend = _choices.containsKey(widget.storage.backendType)
+      ? widget.storage.backendType
+      : 'cpu';
+  late int _layers = widget.storage.gpuLayers;
+  bool _isChanged = false;
+
+  void _selectBackend(String backend) {
+    setState(() {
+      _backend = backend;
+      _layers = backend == 'cpu' ? 0 : _allLayers;
+      _isChanged = true;
+    });
+    widget.storage.backendType = _backend;
+    widget.storage.gpuLayers = _layers;
+  }
+
+  void _selectLayers(double value) {
+    setState(() {
+      _layers = value.round();
+      _isChanged = true;
+    });
+    widget.storage.gpuLayers = _layers;
+  }
+
   Future<void> _reload() async {
-    final filename = Get.find<LlmService>().loadedModelFilename;
-    if (filename.isEmpty) return;
-    await Get.find<ModelController>().loadModel(filename);
+    setState(() => _isChanged = false);
+    await reloadModel();
   }
 
   @override
   Widget build(BuildContext context) {
     final llm = Get.find<LlmService>();
-
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingRow(
+          title: 'Compute with',
+          description:
+              'The processor works on every device. A graphics card can be '
+              'much faster when the model fits in its memory.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final value in [0, ...LlmService.contextLengthOptions])
-                ChoiceChip(
-                  label: Text(value == 0 ? 'Automatic' : '$value'),
-                  selected: _selected == value,
-                  onSelected: (_) => _select(value),
-                  showCheckmark: false,
-                  selectedColor: AppColors.accent,
-                  backgroundColor: context.bgInput,
-                  side: BorderSide(
-                    color: _selected == value
-                        ? AppColors.accent
-                        : context.border,
-                  ),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    color: _selected == value ? Colors.white : context.text,
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: [
+                  for (final MapEntry(:key, :value) in _choices.entries)
+                    ButtonSegment(value: key, label: Text(value)),
+                ],
+                selected: {_backend},
+                onSelectionChanged: (names) => _selectBackend(names.first),
+              ),
+              if (Platform.isAndroid && _backend != 'cpu')
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    'Some phones close the app when their graphics chip does '
+                    'not support a model. The app then goes back to the '
+                    'processor.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.45,
+                      color: context.c.warning,
+                    ),
                   ),
                 ),
+              Obx(
+                () => llm.isLoaded.value && _isChanged
+                    ? TextButton(
+                        onPressed: llm.isGenerating.value ? null : _reload,
+                        child: const Text('Reload the model to use this'),
+                      )
+                    : const SizedBox.shrink(),
+              ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            _selected == 0
-                ? 'Automatic uses ${LlmService.automaticContextLength} tokens '
-                      'on this device, or less if the model supports less.'
-                : '$_selected tokens, or less if the model supports less.',
-            style: TextStyle(color: context.textM, fontSize: 12),
-          ),
-          Obx(() {
-            final tokens = llm.contextTokens.value;
-            if (!llm.isLoaded.value || tokens == 0) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Loaded model is using $tokens tokens.',
-                      style: TextStyle(color: context.textD, fontSize: 12),
-                    ),
+        ),
+        if (_backend != 'cpu')
+          SettingRow(
+            title: 'Layers on the graphics card',
+            description:
+                'Lower this when a model does not load because the graphics '
+                'card is out of memory.',
+            child: Row(
+              children: [
+                Expanded(
+                  child: Slider(
+                    value: _layers.clamp(1, _allLayers).toDouble(),
+                    min: 1,
+                    max: _allLayers.toDouble(),
+                    onChanged: _selectLayers,
                   ),
-                  if (_selected != llm.loadedContextSetting.value)
-                    TextButton(
-                      onPressed: llm.isGenerating.value ? null : _reload,
-                      child: const Text('Reload model'),
-                    ),
-                ],
-              ),
-            );
-          }),
-        ],
-      ),
+                ),
+                SizedBox(
+                  width: 32,
+                  child: Text(_layers >= _allLayers ? 'All' : '$_layers'),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _HardwareSettingsCard extends StatefulWidget {
-  final ChatStorageService storage;
-
-  const _HardwareSettingsCard({required this.storage});
-
-  @override
-  State<_HardwareSettingsCard> createState() => _HardwareSettingsCardState();
-}
-
-class _HardwareSettingsCardState extends State<_HardwareSettingsCard> {
-  late String _backend;
-  late double _gpuLayers;
-  bool _showManual = false;
-
-  // Auto-detect the best backend and GPU layers for this device
-  static Map<String, dynamic> _detectBestConfig() {
-    if (!Platform.isAndroid && !Platform.isIOS) {
-      // Desktop: CPU is safest, Vulkan if available
-      return {'backend': 'cpu', 'gpuLayers': 0, 'reason': 'CPU mode — most compatible on desktop'};
-    }
-
-    // Android/iOS: detect available RAM and processor count
-    final cores = Platform.numberOfProcessors;
-    
-    if (cores >= 8) {
-      // High-end device (e.g. Snapdragon 8 Gen 2+, Dimensity 9000+)
-      return {
-        'backend': 'opencl',
-        'gpuLayers': 33,
-        'reason': 'OpenCL GPU — best for high-end SoC ($cores cores detected)',
-      };
-    } else if (cores >= 6) {
-      // Mid-range device
-      return {
-        'backend': 'cpu',
-        'gpuLayers': 0,
-        'reason': 'CPU mode — safe for mid-range devices ($cores cores)',
-      };
-    } else {
-      // Low-end device
-      return {
-        'backend': 'cpu',
-        'gpuLayers': 0,
-        'reason': 'CPU mode — optimized for lower-end devices ($cores cores)',
-      };
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _backend = widget.storage.backendType;
-    _gpuLayers = widget.storage.gpuLayers.toDouble();
-  }
-
-  void _applyAutoConfig() {
-    final config = _detectBestConfig();
-    setState(() {
-      _backend = config['backend'] as String;
-      _gpuLayers = (config['gpuLayers'] as int).toDouble();
-    });
-    widget.storage.backendType = _backend;
-    widget.storage.gpuLayers = _gpuLayers.toInt();
-    Get.snackbar(
-      'Auto Config Applied',
-      config['reason'] as String,
-      snackPosition: SnackPosition.BOTTOM,
-      duration: const Duration(seconds: 2),
-    );
-  }
-
-  void _saveBackend(String val) {
-    setState(() => _backend = val);
-    widget.storage.backendType = val;
-    // Auto-set sensible GPU layers when switching
-    if (val == 'cpu') {
-      setState(() => _gpuLayers = 0);
-      widget.storage.gpuLayers = 0;
-    } else if (_gpuLayers == 0) {
-      setState(() => _gpuLayers = 33);
-      widget.storage.gpuLayers = 33;
-    }
-  }
-
-  void _saveGpuLayers(double val) {
-    setState(() => _gpuLayers = val);
-    widget.storage.gpuLayers = val.toInt();
-  }
-
-  String get _currentConfigLabel {
-    switch (_backend) {
-      case 'vulkan':
-        return 'GPU (Vulkan) • ${_gpuLayers.toInt()} layers';
-      case 'opencl':
-        return 'GPU (OpenCL) • ${_gpuLayers.toInt()} layers';
-      default:
-        return 'CPU Only';
-    }
-  }
+class _About extends StatelessWidget {
+  const _About();
 
   @override
   Widget build(BuildContext context) {
-    final autoConfig = _detectBestConfig();
-
-    return Container(
-      decoration: BoxDecoration(
-        color: context.bgPanel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.border),
+    // Without padding, so that the first one stands under the text.
+    Widget link(String label, VoidCallback onPressed) => TextButton(
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(0, 40),
       ),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ── Recommended Auto Config ──
-          Row(
-            children: [
-              Icon(Icons.auto_awesome_rounded, size: 18, color: AppColors.accent),
-              const SizedBox(width: 8),
-              Text(
-                'Compute Device',
-                style: TextStyle(color: context.text, fontSize: 15, fontWeight: FontWeight.w600),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Current: $_currentConfigLabel',
-            style: TextStyle(color: context.textM, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-
-          // Recommended button
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _applyAutoConfig,
-              icon: const Icon(Icons.tune_rounded, size: 16),
-              label: const Text('Apply Recommended Settings'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline_rounded, size: 14, color: AppColors.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    autoConfig['reason'] as String,
-                    style: TextStyle(color: context.textM, fontSize: 11),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ── Manual Override Toggle ──
-          InkWell(
-            onTap: () => setState(() => _showManual = !_showManual),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
+      child: Text(label),
+    );
+    final muted = TextStyle(fontSize: 14, height: 1.55, color: context.c.muted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const VortexMark(size: 36),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    _showManual ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                    color: context.textM,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Manual Override',
+                  const Text(
+                    appName,
                     style: TextStyle(
-                      color: context.textM,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                      fontFamily: AppFonts.display,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
+                  Text('Version $appVersion, by VortexQ8', style: muted),
                 ],
               ),
             ),
-          ),
-
-          if (_showManual) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _buildBackendButton('CPU', 'cpu'),
-                const SizedBox(width: 8),
-                _buildBackendButton('Vulkan', 'vulkan'),
-                const SizedBox(width: 8),
-                _buildBackendButton('OpenCL', 'opencl'),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'GPU Layers',
-                  style: TextStyle(color: context.text, fontSize: 14),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: context.bgInput,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _gpuLayers.toInt().toString(),
-                    style: TextStyle(color: context.text, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: AppColors.accent,
-                inactiveTrackColor: context.border,
-                thumbColor: AppColors.accent,
-                overlayColor: AppColors.accent.withValues(alpha: 0.2),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'Free and open source under the MIT license. Based on Uncensored '
+          'Local AI Multiplatform by Tech Jarves and its contributors.',
+          style: muted,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 24,
+          children: [
+            link('Source code', () => openLink(appRepository)),
+            link('Report a problem', () => openLink('$appRepository/issues')),
+            link(
+              'Licenses',
+              () => showLicensePage(
+                context: context,
+                applicationName: appName,
+                applicationVersion: appVersion,
               ),
-              child: Slider(
-                value: _gpuLayers,
-                min: 0,
-                max: 99,
-                divisions: 99,
-                onChanged: _backend == 'cpu' ? null : _saveGpuLayers,
-              ),
-            ),
-            Text(
-              'If the app crashes when loading a model, reduce GPU layers or switch to CPU. Reload the model after changing settings.',
-              style: TextStyle(color: context.textD, fontSize: 11, height: 1.4),
             ),
           ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBackendButton(String label, String value) {
-    final selected = _backend == value;
-    return Expanded(
-      child: InkWell(
-        onTap: () => _saveBackend(value),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.accent : context.bgInput,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? AppColors.accent : context.border,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: selected ? Colors.white : context.text,
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ),
         ),
-      ),
+      ],
     );
   }
 }
-

@@ -2,78 +2,91 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:get/get.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:path_provider/path_provider.dart';
 
+import 'bindings/app_bindings.dart';
+import 'controllers/theme_controller.dart';
 import 'models/attachment_model.dart';
 import 'models/chat_model.dart';
 import 'models/message_model.dart';
+import 'screens/start_screen.dart';
+import 'services/app_directories.dart';
 import 'theme/app_theme.dart';
-import 'bindings/app_bindings.dart';
-import 'controllers/theme_controller.dart';
-// ignore: unused_import
-import 'screens/splash_screen.dart'; // needed in routes/app_routes.dart
-import 'routes/app_routes.dart';
+import 'widgets/common.dart';
+
+const appName = 'Project VortexQ8';
+const appVersion = '1.0.0';
+const appRepository = 'https://github.com/vortexq89/Project-VortexQ8';
 
 Future<void> main() async {
-  // Wrap entire app in error zone to catch native/async crashes
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    _addLicenses();
 
-    // Catch Flutter framework errors (rendering, layout, etc.)
     FlutterError.onError = (details) {
       FlutterError.presentError(details);
       debugPrint('FlutterError: ${details.exception}');
     };
-
-    // Catch unhandled platform errors (native crashes, isolate errors)
     PlatformDispatcher.instance.onError = (error, stack) {
       debugPrint('PlatformError: $error\n$stack');
-      return true; // Prevent app from crashing
+      return true;
     };
 
-    // Init Hive
-    final appDir = await getApplicationDocumentsDirectory();
-    await Hive.initFlutter(appDir.path);
-
-    // Register Hive adapters
-    Hive.registerAdapter(ChatModelAdapter());
-    Hive.registerAdapter(MessageModelAdapter());
-    Hive.registerAdapter(MessageRoleAdapter());
-    Hive.registerAdapter(AttachmentModelAdapter());
-
-    // Open Hive boxes
+    Hive.init((await appDataDirectory()).path);
+    registerAdapters();
     await Hive.openBox<ChatModel>('chats');
     await Hive.openBox('settings');
     await Hive.openBox('models_meta');
 
-    // Load theme preference
-    final themeController = Get.put(ThemeController());
+    Get.put(ThemeController());
+    runApp(const VortexApp());
+  }, (error, stack) => debugPrint('Unhandled error: $error\n$stack'));
+}
 
-    runApp(PortableAIApp(themeController: themeController));
-  }, (error, stack) {
-    // Last-resort error handler — prevents silent force-close
-    debugPrint('Unhandled error: $error\n$stack');
+void registerAdapters() {
+  Hive.registerAdapter(ChatModelAdapter());
+  Hive.registerAdapter(MessageModelAdapter());
+  Hive.registerAdapter(MessageRoleAdapter());
+  Hive.registerAdapter(AttachmentModelAdapter());
+}
+
+/// Lists the fonts and the original project next to the packages in use.
+void _addLicenses() {
+  LicenseRegistry.addLicense(() async* {
+    for (final font in [
+      'BricolageGrotesque',
+      'InstrumentSans',
+      'JetBrainsMono',
+    ]) {
+      yield LicenseEntryWithLineBreaks([
+        font,
+      ], await rootBundle.loadString('assets/fonts/OFL-$font.txt'));
+    }
+    yield LicenseEntryWithLineBreaks([
+      appName,
+    ], await rootBundle.loadString('LICENSE'));
   });
 }
 
-class PortableAIApp extends StatelessWidget {
-  final ThemeController themeController;
-  
-  const PortableAIApp({super.key, required this.themeController});
+class VortexApp extends StatelessWidget {
+  const VortexApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return GetMaterialApp(
-      title: 'Uncensored Local AI',
-      debugShowCheckedModeBanner: false,
-      themeMode: themeController.themeMode,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      initialBinding: AppBindings(),
-      initialRoute: AppRoutes.splash,
-      getPages: AppRoutes.pages,
+    final theme = Get.find<ThemeController>();
+    return Obx(
+      () => GetMaterialApp(
+        title: appName,
+        debugShowCheckedModeBanner: false,
+        scaffoldMessengerKey: messengerKey,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: theme.mode.value,
+        initialBinding: AppBindings(),
+        home: const StartScreen(),
+      ),
     );
   }
 }

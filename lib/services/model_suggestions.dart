@@ -36,3 +36,10 @@ Map<ModelPurpose, AiModelInfo> suggestModels(
   }
   return suggestions;
 }
+
+/// Whether a model file of [sizeGb] may be too much for the device. When its
+/// memory is not known, this is a careful guess.
+bool mayNotFit(double sizeGb, double? memoryGb, {bool isPhone = false}) {
+  if (memoryGb == null) return sizeGb >= 3.5;
+  return sizeGb > memoryGb * (isPhone ? _largestShareOnPhones : 0.8);
+}

@@ -15,8 +15,8 @@ class WakelockService extends GetxService {
     if (_isMobile) {
       FlutterForegroundTask.init(
         androidNotificationOptions: AndroidNotificationOptions(
-          channelId: 'portable_ai_foreground',
-          channelName: 'Uncensored Local AI',
+          channelId: 'vortexq8_background',
+          channelName: 'Project VortexQ8',
           channelDescription: 'Keeps downloads and AI inference running',
           channelImportance: NotificationChannelImportance.LOW,
           priority: NotificationPriority.LOW,
@@ -33,7 +33,7 @@ class WakelockService extends GetxService {
           allowWifiLock: true,
         ),
       );
-      
+
       // Request notification permission for Android 13+
       await FlutterForegroundTask.requestNotificationPermission();
     }

@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:portable_ai_flutter/models/chat_model.dart';
-import 'package:portable_ai_flutter/models/message_model.dart';
-import 'package:portable_ai_flutter/screens/settings_screen.dart';
-import 'package:portable_ai_flutter/services/chat_storage_service.dart';
-import 'package:portable_ai_flutter/services/gguf_metadata.dart';
-import 'package:portable_ai_flutter/services/llm_service.dart';
+import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/models/message_model.dart';
+import 'package:project_vortexq8/screens/settings_screen.dart';
+import 'package:project_vortexq8/services/chat_storage_service.dart';
+import 'package:project_vortexq8/services/gguf_metadata.dart';
+import 'package:project_vortexq8/services/llm_service.dart';
 
 void main() {
   late Directory tempDir;

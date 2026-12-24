@@ -3,11 +3,11 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:portable_ai_flutter/controllers/model_controller.dart';
-import 'package:portable_ai_flutter/models/chat_model.dart';
-import 'package:portable_ai_flutter/services/chat_storage_service.dart';
-import 'package:portable_ai_flutter/services/llm_service.dart';
-import 'package:portable_ai_flutter/services/model_manager.dart';
+import 'package:project_vortexq8/controllers/model_controller.dart';
+import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/services/chat_storage_service.dart';
+import 'package:project_vortexq8/services/llm_service.dart';
+import 'package:project_vortexq8/services/model_manager.dart';
 
 void main() {
   late Directory dir;
@@ -47,6 +47,18 @@ void main() {
       allOf(contains('big.gguf'), contains('memory')),
     );
     expect(controller.recoverFromInterruptedLoad(), isNull);
+  });
+
+  test('a program cannot load the model that closed the app', () async {
+    controller.selectedModelFilename.value = 'big.gguf';
+    controller.downloadedModels.add('big.gguf');
+    expect(controller.readyForApi, 'big.gguf');
+
+    await storage.setModelBeingLoaded('big.gguf');
+    controller.recoverFromInterruptedLoad();
+    expect(controller.readyFilename, 'big.gguf');
+    expect(controller.readyForApi, isNull);
+    expect(await controller.ensureLoadedForApi(), isFalse);
   });
 
   test('switches back to the CPU after a GPU load closed the app', () async {

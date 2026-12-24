@@ -1,28 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:hive_flutter/hive_flutter.dart';
+import 'package:hive/hive.dart';
 
 class ThemeController extends GetxController {
+  static const _key = 'theme';
   final _box = Hive.box('settings');
-  final _key = 'isDarkMode';
 
-  // Observable state
-  final RxBool _isDarkMode = true.obs;
+  late final mode = _saved.obs;
 
-  bool get isDarkMode => _isDarkMode.value;
+  ThemeMode get _saved => ThemeMode.values.firstWhere(
+    (mode) => mode.name == _box.get(_key),
+    orElse: () => ThemeMode.dark,
+  );
 
-  ThemeMode get themeMode => _isDarkMode.value ? ThemeMode.dark : ThemeMode.light;
-
-  @override
-  void onInit() {
-    super.onInit();
-    // Default to dark mode if not set
-    _isDarkMode.value = _box.get(_key, defaultValue: true);
-  }
-
-  void toggleTheme() {
-    _isDarkMode.value = !_isDarkMode.value;
-    _box.put(_key, _isDarkMode.value);
-    Get.changeThemeMode(themeMode);
+  void setMode(ThemeMode value) {
+    mode.value = value;
+    _box.put(_key, value.name);
   }
 }

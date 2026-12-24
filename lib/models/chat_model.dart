@@ -28,19 +28,19 @@ class ChatModel extends HiveObject {
 
   ChatModel({
     required this.id,
-    this.title = 'New Chat',
+    this.title = 'New chat',
     this.modelId = '',
     this.systemPrompt = '',
     List<MessageModel>? messages,
     DateTime? createdAt,
     DateTime? updatedAt,
-  })  : messages = messages ?? [],
-        createdAt = createdAt ?? DateTime.now(),
-        updatedAt = updatedAt ?? DateTime.now();
+  }) : messages = messages ?? [],
+       createdAt = createdAt ?? DateTime.now(),
+       updatedAt = updatedAt ?? DateTime.now();
 
   /// Auto-generate title from first user message.
   void autoTitle() {
-    if (title != 'New Chat') return;
+    if (title != 'New chat') return;
     final firstUserMsg = messages.where((m) => m.isUser).firstOrNull;
     if (firstUserMsg != null) {
       var raw = firstUserMsg.content.trim();

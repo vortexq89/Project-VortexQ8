@@ -7,12 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:path/path.dart' as p;
 import 'package:pdfium_flutter/pdfium_flutter.dart';
-import 'package:portable_ai_flutter/models/attachment_model.dart';
-import 'package:portable_ai_flutter/models/chat_model.dart';
-import 'package:portable_ai_flutter/models/message_model.dart';
-import 'package:portable_ai_flutter/services/attachment_fitter.dart';
-import 'package:portable_ai_flutter/services/attachment_reader.dart';
-import 'package:portable_ai_flutter/widgets/attachment_chip.dart';
+import 'package:project_vortexq8/models/attachment_model.dart';
+import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/models/message_model.dart';
+import 'package:project_vortexq8/services/attachment_fitter.dart';
+import 'package:project_vortexq8/services/attachment_reader.dart';
+import 'package:project_vortexq8/widgets/attachment_chip.dart';
 
 void main() {
   late Directory tempDir;

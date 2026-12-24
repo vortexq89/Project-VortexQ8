@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:portable_ai_flutter/services/llm_service.dart';
+import 'package:project_vortexq8/services/llm_service.dart';
 
 void main() {
   Future<String> clean(List<String> tokens) =>
@@ -9,10 +9,14 @@ void main() {
 
   group('untilStopPattern', () {
     test('does not repeat the end of the answer', () async {
-      expect(await clean(['Paris is the capital.', '<|end|>']),
-          'Paris is the capital.');
-      expect(await clean(['Paris is the capital.', '<|user|>', 'More?']),
-          'Paris is the capital.');
+      expect(
+        await clean(['Paris is the capital.', '<|end|>']),
+        'Paris is the capital.',
+      );
+      expect(
+        await clean(['Paris is the capital.', '<|user|>', 'More?']),
+        'Paris is the capital.',
+      );
     });
 
     test('drops what follows the stop pattern', () async {
@@ -21,8 +25,10 @@ void main() {
 
     test('finds a stop pattern split over tokens', () async {
       final answer = 'A long answer. ' * 10;
-      expect(await clean([answer, '<|', 'en', 'd|', '>', 'more']),
-          answer.trimRight());
+      expect(
+        await clean([answer, '<|', 'en', 'd|', '>', 'more']),
+        answer.trimRight(),
+      );
     });
 
     test('keeps the spaces inside a long answer', () async {
@@ -32,9 +38,7 @@ void main() {
 
     test('ends the source at the stop pattern', () async {
       var cancelled = false;
-      final source = StreamController<String>(
-        onCancel: () => cancelled = true,
-      );
+      final source = StreamController<String>(onCancel: () => cancelled = true);
       source.add('Done.</s>');
       expect(await LlmService.untilStopPattern(source.stream).join(), 'Done.');
       expect(cancelled, isTrue);
@@ -73,11 +77,10 @@ void main() {
       unawaited(source.close());
       final events = <Object>[];
       final done = Completer<void>();
-      LlmService.stopBeforeCancel(source.stream, () {}).listen(
-        events.add,
-        onError: events.add,
-        onDone: done.complete,
-      );
+      LlmService.stopBeforeCancel(
+        source.stream,
+        () {},
+      ).listen(events.add, onError: events.add, onDone: done.complete);
       await done.future;
       expect(events, [1, 'failed', 2]);
     });

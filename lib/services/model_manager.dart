@@ -5,23 +5,24 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/ai_model_info.dart';
 import '../models/download_state.dart';
+import 'app_directories.dart';
 import 'wakelock_service.dart';
 
 /// Manages model catalog, downloads, and local file discovery.
 class ModelManager extends GetxService {
   final catalog = <AiModelInfo>[].obs;
-  final downloadedModels = <String>[].obs; // filenames on-disk (list for reactivity)
-  
+  final downloadedModels =
+      <String>[].obs; // filenames on-disk (list for reactivity)
+
   // ── Download tracking (single reactive object) ─────────────
   final activeDownloads = <String, DownloadState>{}.obs;
   final tick = 0.obs; // force UI refresh counter
 
-  http.Client? _httpClient;
+  final _clients = <String, http.Client>{};
   late String _modelsDir;
 
   Future<ModelManager> init() async {
@@ -31,26 +32,36 @@ class ModelManager extends GetxService {
     return this;
   }
 
-  /// Resolve models directory.
+  /// The folder next to the app on a portable drive, the one the user chose, or
+  /// the app's own, in this order.
   Future<String> _getModelsDir() async {
-    // Only check USB path on desktop platforms
-    if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
-      try {
-        final execDir = Platform.resolvedExecutable;
-        final usbShared = p.join(p.dirname(p.dirname(execDir)), 'Shared', 'models');
-        if (await Directory(usbShared).exists()) {
-          return usbShared;
-        }
-      } catch (_) {
-        // Ignore errors resolving executable path
+    if (canChooseFolder) {
+      final app = p.dirname(p.dirname(Platform.resolvedExecutable));
+      final shared = p.join(app, 'Shared', 'models');
+      if (await Directory(shared).exists()) return shared;
+
+      final chosen = Hive.box('settings').get('models_folder') as String?;
+      if (chosen != null &&
+          chosen.isNotEmpty &&
+          await Directory(chosen).exists()) {
+        return chosen;
       }
     }
+    final own = p.join((await appDataDirectory()).path, 'models');
+    await Directory(own).create(recursive: true);
+    return own;
+  }
 
-    // Fall back to app documents
-    final appDir = await getApplicationDocumentsDirectory();
-    final modelsDir = p.join(appDir.path, 'PortableAI', 'models');
-    await Directory(modelsDir).create(recursive: true);
-    return modelsDir;
+  /// Phones only let an app keep files in its own folder.
+  bool get canChooseFolder =>
+      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+
+  /// Uses [folder] for models from now on. Files in the old folder stay there.
+  Future<void> changeFolder(String folder) async {
+    await Hive.box('settings').put('models_folder', folder);
+    _modelsDir = await _getModelsDir();
+    await scanDownloaded();
+    _notifyUI();
   }
 
   String get modelsDir => _modelsDir;
@@ -65,8 +76,9 @@ class ModelManager extends GetxService {
     try {
       final jsonStr = await rootBundle.loadString('assets/models_catalog.json');
       final list = jsonDecode(jsonStr) as List;
-      catalog.value =
-          list.map((j) => AiModelInfo.fromJson(j as Map<String, dynamic>)).toList();
+      catalog.value = list
+          .map((j) => AiModelInfo.fromJson(j as Map<String, dynamic>))
+          .toList();
     } catch (e) {
       // Catalog couldn't load — will be empty
     }
@@ -74,9 +86,12 @@ class ModelManager extends GetxService {
     // Load persisted custom models
     try {
       final box = Hive.box('models_meta');
-      final customList = box.get('custom_models', defaultValue: <dynamic>[]) as List;
+      final customList =
+          box.get('custom_models', defaultValue: <dynamic>[]) as List;
       for (final raw in customList) {
-        final model = AiModelInfo.fromJson(Map<String, dynamic>.from(raw as Map));
+        final model = AiModelInfo.fromJson(
+          Map<String, dynamic>.from(raw as Map),
+        );
         // Don't add duplicates
         if (!catalog.any((m) => m.id == model.id)) {
           catalog.add(model);
@@ -100,8 +115,10 @@ class ModelManager extends GetxService {
   }
 
   String getModelPath(AiModelInfo model) => p.join(_modelsDir, model.filename);
-  String getModelPathByFilename(String filename) => p.join(_modelsDir, filename);
-  bool isModelDownloaded(AiModelInfo model) => downloadedModels.contains(model.filename);
+  String getModelPathByFilename(String filename) =>
+      p.join(_modelsDir, filename);
+  bool isModelDownloaded(AiModelInfo model) =>
+      downloadedModels.contains(model.filename);
 
   /// Is this model currently downloading?
   bool isDownloading(String filename) {
@@ -139,7 +156,7 @@ class ModelManager extends GetxService {
     final partFile = File('$filePath.part');
 
     try {
-      _httpClient = http.Client();
+      final client = _clients[model.filename] = http.Client();
       final request = http.Request('GET', Uri.parse(model.url));
 
       // Support resume
@@ -149,7 +166,19 @@ class ModelManager extends GetxService {
         request.headers['Range'] = 'bytes=$existingBytes-';
       }
 
-      final response = await _httpClient!.send(request);
+      final response = await client.send(request);
+      if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+        await partFile.delete();
+        throw Exception('The earlier download was damaged. Please try again.');
+      }
+      if (response.statusCode != HttpStatus.ok &&
+          response.statusCode != HttpStatus.partialContent) {
+        throw Exception(
+          'The server refused the download (error ${response.statusCode}).',
+        );
+      }
+      // A server that can't resume sends the whole file again.
+      if (response.statusCode == HttpStatus.ok) existingBytes = 0;
       final contentLength = response.contentLength ?? 0;
       final totalBytes = (existingBytes + contentLength).toDouble();
 
@@ -159,47 +188,58 @@ class ModelManager extends GetxService {
       state.receivedBytes = existingBytes.toDouble();
 
       final sink = partFile.openWrite(
-          mode: existingBytes > 0 ? FileMode.append : FileMode.write);
+        mode: existingBytes > 0 ? FileMode.append : FileMode.write,
+      );
 
       int receivedBytes = existingBytes;
       final stopwatch = Stopwatch()..start();
       int lastSpeedCheck = 0;
       int lastSpeedBytes = existingBytes;
 
-      await for (final chunk in response.stream) {
-        // Check if cancelled
-        if (state.isCancelled) break;
+      try {
+        await for (final chunk in response.stream) {
+          // Check if cancelled
+          if (state.isCancelled) break;
 
-        sink.add(chunk);
-        receivedBytes += chunk.length;
-        state.receivedBytes = receivedBytes.toDouble();
+          sink.add(chunk);
+          receivedBytes += chunk.length;
+          state.receivedBytes = receivedBytes.toDouble();
 
-        // Calculate speed every 500ms
-        if (stopwatch.elapsedMilliseconds - lastSpeedCheck > 500) {
-          final elapsed = (stopwatch.elapsedMilliseconds - lastSpeedCheck) / 1000;
-          final bytesDelta = receivedBytes - lastSpeedBytes;
-          state.speedBytesPerSec = bytesDelta / elapsed;
-          lastSpeedCheck = stopwatch.elapsedMilliseconds;
-          lastSpeedBytes = receivedBytes;
-          _notifyUI(); // trigger rebuild
+          // Calculate speed every 500ms
+          if (stopwatch.elapsedMilliseconds - lastSpeedCheck > 500) {
+            final elapsed =
+                (stopwatch.elapsedMilliseconds - lastSpeedCheck) / 1000;
+            final bytesDelta = receivedBytes - lastSpeedBytes;
+            state.speedBytesPerSec = bytesDelta / elapsed;
+            lastSpeedCheck = stopwatch.elapsedMilliseconds;
+            lastSpeedBytes = receivedBytes;
+            _notifyUI(); // trigger rebuild
 
-          // Update foreground notification with progress
-          if (wakelockService != null && state.totalBytes > 0) {
-            final progress = state.receivedBytes / state.totalBytes;
-            final speedMb = (state.speedBytesPerSec / (1024 * 1024)).toStringAsFixed(1);
-            wakelockService.updateDownloadProgress(
-              modelName: model.name,
-              progress: progress,
-              speedText: '$speedMb MB/s',
-            );
+            // Update foreground notification with progress
+            if (wakelockService != null && state.totalBytes > 0) {
+              final progress = state.receivedBytes / state.totalBytes;
+              final speedMb = (state.speedBytesPerSec / (1024 * 1024))
+                  .toStringAsFixed(1);
+              wakelockService.updateDownloadProgress(
+                modelName: model.name,
+                progress: progress,
+                speedText: '$speedMb MB/s',
+              );
+            }
           }
         }
+      } finally {
+        // An open file could not be continued later.
+        await sink.close();
       }
 
-      await sink.flush();
-      await sink.close();
-
       if (!state.isCancelled) {
+        if (contentLength > 0 && receivedBytes < totalBytes) {
+          throw Exception(
+            'The connection was lost. Download again to continue where it '
+            'stopped.',
+          );
+        }
         // Rename .part to final
         await partFile.rename(filePath);
         if (!downloadedModels.contains(model.filename)) {
@@ -211,13 +251,12 @@ class ModelManager extends GetxService {
       activeDownloads.remove(model.filename);
       _notifyUI();
     } catch (e) {
-      activeDownloads[model.filename]?.isActive = false;
+      final wasCancelled = activeDownloads[model.filename]?.isActive != true;
       activeDownloads.remove(model.filename);
       _notifyUI();
-      rethrow;
+      if (!wasCancelled) rethrow;
     } finally {
-      _httpClient?.close();
-      _httpClient = null;
+      _clients.remove(model.filename)?.close();
 
       // Disable wake lock if no other downloads are active
       if (activeDownloads.isEmpty) {
@@ -234,8 +273,7 @@ class ModelManager extends GetxService {
       activeDownloads[filename]!.isCancelled = true;
       activeDownloads[filename]!.isActive = false;
     }
-    _httpClient?.close();
-    _httpClient = null;
+    _clients.remove(filename)?.close();
     activeDownloads.remove(filename);
     _notifyUI();
   }
@@ -281,7 +319,7 @@ class ModelManager extends GetxService {
   }) async {
     final destPath = p.join(_modelsDir, filename);
     final destFile = File(destPath);
-    
+
     final sink = destFile.openWrite();
     int copiedBytes = 0;
     bool wasCancelled = false;
@@ -348,7 +386,11 @@ class ModelManager extends GetxService {
   /// The source file is never changed. Data goes to a `.part` file first, so a
   /// cancelled or failed copy cannot leave a broken model behind or damage a
   /// model that is already in the library.
-  Future<void> importModel(String sourcePath, {Function(double)? onProgress, bool Function()? checkCancelled}) async {
+  Future<void> importModel(
+    String sourcePath, {
+    Function(double)? onProgress,
+    bool Function()? checkCancelled,
+  }) async {
     final filename = p.basename(sourcePath);
     final destPath = p.join(_modelsDir, filename);
 
@@ -415,7 +457,9 @@ class ModelManager extends GetxService {
 
   @override
   void onClose() {
-    _httpClient?.close();
+    for (final client in _clients.values) {
+      client.close();
+    }
     super.onClose();
   }
 }

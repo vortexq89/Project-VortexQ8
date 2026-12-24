@@ -322,6 +322,7 @@ class ChatController extends GetxController {
         question.content,
         bytes: bytesToLookUp(contextSize, _llm.readingSpeed),
         earlier: asked,
+        answer: earlier.lastOrNull?.content ?? '',
         hasFiles: [
           ...earlier,
           question,

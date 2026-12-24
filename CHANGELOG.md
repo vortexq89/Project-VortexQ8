@@ -19,8 +19,8 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - On a computer, the message field is always ready to type in.
 
 **Knowledge**
-- A library with more than 80,000 pages of openly licensed knowledge comes with the app: an encyclopedia, programming, security and reverse engineering, operating systems, networking, electronics, machine learning and games. Nothing has to be downloaded or switched on.
-- The app searches the library before each answer, which takes less than a tenth of a second on most computers. It finds the question in a long message, and understands follow-up questions such as "And how do I remove it?". When nothing fits, or a question is only about a file that you attached, the library stays out of the way.
+- A library with more than 130,000 pages of openly licensed knowledge comes with the app: 82,000 encyclopedia articles, 18,000 more about computers, programming, security and reverse engineering, operating systems, 7,600 commands, networking, electronics, machine learning and games. Nothing has to be downloaded or switched on.
+- The app searches the library before each answer, which takes less than a tenth of a second on most computers. It finds the question in a long message, and understands follow-up questions such as "And how do I remove it?" or "How many people live there?". When nothing fits, or a question is only about a file that you attached, the library stays out of the way.
 - Each question shows the passages that came with it. One tap opens the whole page, with its source and license.
 - Search and read the library yourself, turn subjects off, or add your own text files and PDFs.
 

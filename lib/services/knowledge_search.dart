@@ -89,8 +89,8 @@ List<KnowledgePassage> browseKnowledge(
 
 /// Finds the passages in [files] that fit [question] best, with [bytes] of text
 /// in all, or none when nothing fits well. The questions [earlier] in the chat
-/// help when this one is only understood together with them. When the chat
-/// [hasFiles], a question is often only about them.
+/// and the last [answer] help when this one is only understood together with
+/// them. When the chat [hasFiles], a question is often only about them.
 ///
 /// Like the functions below, it reads files and blocks, so run it in another
 /// isolate.
@@ -98,12 +98,14 @@ List<KnowledgePassage> searchKnowledge(
   List<KnowledgeFile> files,
   String question, {
   List<String> earlier = const [],
+  String answer = '',
   bool hasFiles = false,
   int bytes = 3600,
 }) {
   final readings = KnowledgeQuestion.readings(
     question,
     earlier: earlier,
+    answer: answer,
     hasFiles: hasFiles,
   );
   if (readings.isEmpty || bytes <= 0) return const [];
@@ -599,9 +601,13 @@ class _Search {
     var found = 0.0;
     var marked = 0.0;
     var rarest = 0.0;
+    var rarestMissing = 0.0;
     for (final (term, use) in subjects) {
       all += term.weight;
-      if (use == 0) continue;
+      if (use == 0) {
+        rarestMissing = max(rarestMissing, term.weight);
+        continue;
+      }
       found += term.weight;
       rarest = max(rarest, term.weight);
       if (use & (inTitle | inHeading) != 0) marked += term.weight;
@@ -622,6 +628,7 @@ class _Search {
     final isLong = subjects.length > 2;
     if (run >= 6 && run >= 0.45 * all) return true;
     if (isLong && run >= 8 && share >= 0.35) return true;
+    if (run >= 3.5 && share >= 0.7) return true;
     if (share < 0.5) return false;
     final strength =
         0.6 * share + 0.4 * marked / all + 0.3 * title + 0.5 * phrases;
@@ -630,7 +637,7 @@ class _Search {
     // are seldom together by chance.
     return isLong &&
         (!isNarrow || marked >= 4.4) &&
-        rarest >= 4.4 &&
+        rarest >= max(4.4, 0.7 * rarestMissing) &&
         (strength >= 0.65 || strength >= 0.45 && found >= 14);
   }
 

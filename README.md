@@ -13,7 +13,7 @@ No account, no subscription, no cloud. What you write never leaves your computer
 
 ![A chat with a formula, step by step](docs/chat-dark.png)
 
-Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Android and iOS. It downloads a model once and then answers without a connection. The models in its list are uncensored: they answer the question instead of refusing it. A library with more than 80,000 pages and 129 expert skills are built in, so even a small model gives good answers.
+Project VortexQ8 is a free and open source app for Windows, Linux, macOS, Android and iOS. It downloads a model once and then answers without a connection. The models in its list are uncensored: they answer the question instead of refusing it. A library with more than 130,000 pages and 129 expert skills are built in, so even a small model gives good answers.
 
 ## Download
 
@@ -98,10 +98,11 @@ No model remembers everything, but every model can read. That is why the app com
 
 | Subject | What is in it |
 |---------|---------------|
-| General knowledge | An encyclopedia |
+| General knowledge | 45,000 articles of the English Wikipedia in depth, and 37,000 in simple words |
+| Computers | 18,000 articles about programs, languages, file formats, networks and hardware |
+| Programming | Python, C#, Rust, Go, Swift and more languages, web development, Node.js and React, databases, APIs, machine learning, and short answers to 180 everyday tasks |
+| Systems | Windows, Linux, macOS, FreeBSD and Android, 7,600 commands with examples, PowerShell, containers, networking, electronics |
 | Security | Reverse engineering, malware analysis, attack techniques and how to detect them, secure coding, cryptography |
-| Programming | Python, C#, Rust, Go, Swift and more languages, web development, Node.js and React, databases, APIs, machine learning |
-| Systems | Windows, Linux, macOS, FreeBSD and Android, the command line, containers, networking, electronics |
 | Games | World of Warcraft addons, Roblox, Minecraft, more games, modding and automation, game engines and scripting |
 
 Turn subjects off, or add your own text files and PDFs on the **Knowledge** page. Each page names its source and license. The texts are on the [knowledge-packs](https://github.com/vortexq89/Project-VortexQ8/tree/knowledge-packs) branch. They are for learning, and for systems that you own or have permission to test.
@@ -198,7 +199,7 @@ dart run tool/build_knowledge.dart ../knowledge-packs assets/knowledge/library.v
 
 The scripts in [`tool`](tool) make the installers.
 
-Before you send a change, `dart format .` and `flutter analyze` have to be clean, and `flutter test` has to pass. `flutter test integration_test -d windows` (or `linux`, `macos`) uses the whole app like a person does, with a small real model of 105 MB.
+Before you send a change, `dart format .` and `flutter analyze` have to be clean, and `flutter test` has to pass. `flutter test integration_test -d windows` (or `linux`, `macos`) uses the whole app like a person does, with a small real model of 105 MB. [`integration_test/answers.dart`](integration_test/answers.dart) asks any model a list of questions and writes the answers to a file, to compare models or changes.
 
 ## Contributing
 

@@ -40,10 +40,14 @@ void main(List<String> arguments) {
     }
     final pack = subject.first;
     final name = pack['title'] as String;
+    final description = pack['description'] as String;
     writer.add(text.takeBytes(), {
       'id': _part.firstMatch(pack['id'] as String)?[1] ?? pack['id'],
       'name': subject.length > 1 ? name.split(',').first : name,
-      'description': pack['description'],
+      // Without the first and the last article of the first part
+      'description': subject.length > 1
+          ? description.split(':').first
+          : description,
       'group': pack['group'],
       'bytes': subject.fold(0, (sum, pack) => sum + (pack['bytes'] as int)),
       'sources': {

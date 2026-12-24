@@ -175,12 +175,13 @@ class KnowledgeService extends GetxService {
   ];
 
   /// Finds passages for [question], with up to [bytes] of text. The questions
-  /// [earlier] in the chat help to understand it, and whether the chat
-  /// [hasFiles] of the user.
+  /// [earlier] in the chat and the last [answer] help to understand it, and
+  /// whether the chat [hasFiles] of the user.
   Future<List<AttachmentModel>> findPassages(
     String question, {
     required int bytes,
     List<String> earlier = const [],
+    String answer = '',
     bool hasFiles = false,
     Set<String> preferred = const {},
   }) async {
@@ -190,6 +191,7 @@ class KnowledgeService extends GetxService {
         _files(preferred),
         question,
         earlier,
+        answer,
         hasFiles,
         bytes,
       );
@@ -215,6 +217,7 @@ class KnowledgeService extends GetxService {
     List<KnowledgeFile> files,
     String question,
     List<String> earlier,
+    String answer,
     bool hasFiles,
     int bytes,
   ) => Isolate.run(
@@ -222,6 +225,7 @@ class KnowledgeService extends GetxService {
       files,
       question,
       earlier: earlier,
+      answer: answer,
       hasFiles: hasFiles,
       bytes: bytes,
     ),

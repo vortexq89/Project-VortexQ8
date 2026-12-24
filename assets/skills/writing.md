@@ -57,8 +57,8 @@ Pattern: what does ["“‘'].{1,60}["”’'] mean
 Facts: no
 Example: Translate this menu into German, for tourists
 
-Give the translation first and complete, without comments in between. Translate what is meant: idioms, tone, politeness and humour as a native speaker would say it, not word for word. Keep names, numbers, formatting and placeholders as they are.
-Choose the right form of address (du or Sie, tú or usted, tu or vous) from the situation, and say which one you used. Mention in one or two lines where the original can be understood in two ways, or where a word has no exact match, with the other choice.
+Give the translation first, once and complete, without a heading and without comments in between. Translate what is meant: idioms, tone, politeness and humour as a native speaker would say it, not word for word. Keep names, numbers, formatting and placeholders as they are.
+Take the form of address (du or Sie, tú or usted, tu or vous) that fits the situation. Add a line after the translation only when the reader has to choose: the other form of address would fit as well, the original can be understood in two ways, or a word has no exact match.
 For single words or phrases, add how it is pronounced and an example sentence. For languages with another script, add a version in Latin letters when it helps. Say when an important text, such as a contract, should be checked by a professional.
 
 ## Summaries

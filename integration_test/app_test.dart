@@ -73,7 +73,7 @@ void main() {
 
       // A question that the built-in library and a skill help with
       final knowledge = Get.find<KnowledgeService>();
-      expect(knowledge.pages, greaterThan(50000), reason: 'has a library');
+      expect(knowledge.pages, greaterThan(100000), reason: 'has a library');
       await _ask(tester, 'How do I sort a list of numbers in Python?');
       expect(_help().any((help) => help.name == 'Python'), isTrue);
       expect(_help().any((help) => help.isPassage), isTrue);

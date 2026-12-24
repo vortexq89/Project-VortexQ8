@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'knowledge_words.dart';
 
@@ -90,11 +91,12 @@ class KnowledgeQuestion {
   /// The ways to understand [question], the most likely one first.
   ///
   /// "How do I remove it?" is only understood with the questions [earlier] in
-  /// the chat. When the chat [hasFiles], "What is the main point?" is about
-  /// them.
+  /// the chat, and "When was he born?" with the last [answer]. When the chat
+  /// [hasFiles], "What is the main point?" is about them.
   static List<KnowledgeQuestion> readings(
     String question, {
     List<String> earlier = const [],
+    String answer = '',
     bool hasFiles = false,
   }) {
     if (question.contains(_makesUp)) return const [];
@@ -106,7 +108,9 @@ class KnowledgeQuestion {
     final asksWhatItIs = question.trimLeft().contains(_asksWhatItIs);
 
     final (asked, background) = _split(question);
-    final main = _Reader(hasFiles: hasFiles)..read(asked);
+    final main = _Reader(hasFiles: hasFiles)
+      ..knowsPerson = own.knowsPerson
+      ..read(asked);
     final hasMain =
         background.isNotEmpty && main.subjects >= _fewWords && !main.needsMore;
     if (hasMain) main.readBackground(background);
@@ -115,6 +119,12 @@ class KnowledgeQuestion {
     for (final text in earlier.reversed) {
       if (all.subjects >= _fewWords) break;
       all.read(text);
+    }
+    if (subjects < _fewWords || own.needsMore) {
+      if (all.subjects == subjects) {
+        all.readBackground(earlier.lastOrNull ?? '');
+      }
+      all.readBackground(_namesIn(answer));
     }
 
     final match = _compares.firstMatch(question);
@@ -141,7 +151,7 @@ class KnowledgeQuestion {
           asksWhatItIs: asked.contains(_asksWhatItIs),
         ),
       if (!mayPointBack && subjects >= fewest) alone,
-      if (all.subjects > subjects) together,
+      if (all.words.length > own.words.length) together,
       if (mayPointBack &&
           subjects >= fewest &&
           (!own.pointsBack || all.subjects == subjects))
@@ -162,6 +172,17 @@ class KnowledgeQuestion {
   return asked.isEmpty ? (message, '') : (asked.join(' '), told.join(' '));
 }
 
+/// The names at the start of an answer, such as `Canberra`. The next question is
+/// often about one of them.
+String _namesIn(String answer) {
+  final text = answer.replaceAll(_code, ' ');
+  return _name
+      .allMatches(text.substring(0, min(text.length, 300)))
+      .map((match) => match[0])
+      .join(' ');
+}
+
+final _name = RegExp(r'\b\p{Lu}[\p{L}\d]{2,}', unicode: true);
 final _endOfSentence = RegExp(r'(?<=[.!?])\s+|\n+');
 final _asks = RegExp(
   r'\?\W*$|^\W*(?:(?:please|can you|could you) )?(?:compare|describe|explain|'
@@ -194,6 +215,9 @@ class _Reader {
   /// question.
   var needsMore = false;
 
+  /// Whether it says who `he` or `she` is, as in "My son wants to know …".
+  var knowsPerson = false;
+
   /// Whether it has words such as `also`, which often go on with a subject.
   var links = false;
   var _position = 0;
@@ -219,6 +243,11 @@ class _Reader {
           '${question.substring(question.length - _longestPart)}';
     }
     question = question.replaceAll(_aboutTheAnswer, ' ');
+    if (!_isBackground && question.contains(_pointsToPlace)) {
+      pointsBack = true;
+      needsMore = true;
+    }
+    if (question.contains(_whatAbout)) links = true;
 
     final bytes = utf8.encode(question);
     final known = {for (final word in words) word.hash};
@@ -228,11 +257,16 @@ class _Reader {
     void look(int hash, int start, int end) {
       _position++;
       if (commonWords.contains(hash)) {
-        pointsBack |= _pointers.contains(hash);
-        needsMore |= _pointers.contains(hash) && hash != _that;
+        if (_pointers.contains(hash) ||
+            !knowsPerson && _pointersToPerson.contains(hash)) {
+          pointsBack = true;
+          needsMore |= hash != _that;
+        }
         links |= _links.contains(hash);
         return;
       }
+      final isMyPerson = isMine && _people.contains(hash);
+      knowsPerson |= isMyPerson;
       if (words.length >= _maxWords || !known.add(hash)) return;
       final written = utf8.decode(
         bytes.sublist(start, end),
@@ -246,7 +280,7 @@ class _Reader {
                   bytes[start] == 0x47 &&
                   (isPart || _position > 1)) &&
           !_isBackground &&
-          !(isMine && _people.contains(hash)) &&
+          !isMyPerson &&
           !(hasFiles && _aboutFiles.contains(hash)) &&
           !text.contains(_smallNumber) &&
           (text.length > 1 || text == 'c' || text == 'r');
@@ -381,7 +415,19 @@ Set<int> _hashes(String words) => {
 
 /// Words that point to something said before.
 final _pointers = _hashes('it its one ones that them these they this those');
+final _pointersToPerson = _hashes('he her him his she');
 final _that = hashWord('that');
+
+/// As in "How many people live there?", but not "How many moons are there?"
+final _pointsToPlace = RegExp(
+  r"(?<!\b(?:am|are|be|been|is|isn't|aren't|was|were)) there\b\W*$",
+  caseSensitive: false,
+);
+
+final _whatAbout = RegExp(
+  r'^\W*(?:and |but |so )?(?:how|what) about\b',
+  caseSensitive: false,
+);
 
 /// "My son asks why the seasons change" is not about sons.
 final _mine = _hashes('my our');
@@ -397,21 +443,24 @@ final _links = _hashes('also and but instead so the then');
 
 /// Words about what to do or how to answer, rather than what about.
 final _aboutRequests = _hashes(
-  'actually after again against already always among another answer around '
-  'away back basic because before behind best better between both brief '
-  'briefly bullet come compare comparison complete continue correct describe '
-  'description detail detailed difference different during easy eight ever '
-  'exactly example except explain explanation five formal formally four fully '
-  'give go good great guide happen help helpful idea information intro '
-  'introduction keep kind know later learn least less long longer look main '
-  'make mean meaning name never next nice nine often old once overview '
-  'paragraph part perhaps please point possible probably problem question '
-  'quick quickly reason recently recommend reply rewrite right sentence seven '
-  'short shorter shortly simple simpler simply since six soon step still '
-  'stopped suggest summarise summarize summary sure take talk teach ten think '
-  'three time tip today together tomorrow tonight translate translation '
-  'tutorial two type under understand until upon usually versus via vs want '
-  'way within without word work wrong yesterday',
+  'across actually after again against along already always among another '
+  'answer around away back basic because before behind beside besides best '
+  'better between beyond both bought brief briefly bullet come compare '
+  'comparison complete continue correct describe description detail '
+  'detailed difference different during easy eight entire ever exactly '
+  'example except explain explanation five formal formally four fully give '
+  'go going good great guide happen help helpful idea information intro '
+  'introduction keep kind know later learn least less long longer look '
+  'looked main make mean meaning name near nearby never next nice nine '
+  'often old once onto overview paragraph part per perhaps please point '
+  'possible probably problem question quick quickly reason recently '
+  'recommend reply rewrite right sentence seven several short shorter '
+  'shortly simple simpler simply since six soon started step still stopped '
+  'suggest summarise summarize summary sure take talk teach ten think three '
+  'through throughout time tip today together told tomorrow tonight toward '
+  'towards translate translation tried trying turn tutorial two type under '
+  'understand until upon usually various versus via vs want wanted way '
+  'whole within without word work wrong yesterday',
 );
 
 /// Words about a file that the user attached and what to do with it, as in

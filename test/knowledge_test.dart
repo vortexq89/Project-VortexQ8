@@ -160,6 +160,46 @@ Remove a Windows service with sc delete.
       expect(find('How do I remove it?', ['Tell me a joke']), isEmpty);
     });
 
+    test('understands a question about the last answer', () {
+      final file = index({
+        'guide':
+            '''
+$filler
+
+# Australia
+
+A country with many beaches.
+
+# Canberra
+
+About 480,000 people live in Canberra, the capital of Australia.
+
+# River
+
+Many people live near one. There are fish in it.
+''',
+      });
+      List<String> find(String question, {String answer = ''}) => [
+        for (final passage in searchKnowledge(
+          [file],
+          question,
+          earlier: ['What is the capital of Australia?'],
+          answer: answer,
+        ))
+          passage.section,
+      ];
+      const answer = 'The capital of Australia is Canberra. It is no port.';
+      for (final question in [
+        'How many people live there?',
+        'And how many people does it have?',
+        'What about its people?',
+      ]) {
+        expect(find(question, answer: answer).first, 'Canberra');
+      }
+      // This one is about something else.
+      expect(find('How many fish are there?', answer: answer), ['River']);
+    });
+
     test('leaves out questions that are only about an attached file', () {
       final file = index({
         'guide':

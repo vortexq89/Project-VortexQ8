@@ -67,6 +67,7 @@ Future<bool> confirm({
   required String title,
   required String message,
   required String action,
+  String cancel = 'Cancel',
   bool isDangerous = false,
 }) async {
   final context = Get.context;
@@ -83,7 +84,7 @@ Future<bool> confirm({
         TextButton(
           onPressed: () => Navigator.pop(context, false),
           style: TextButton.styleFrom(foregroundColor: context.c.muted),
-          child: const Text('Cancel'),
+          child: Text(cancel),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(context, true),

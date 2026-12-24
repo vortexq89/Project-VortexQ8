@@ -177,7 +177,7 @@ Chats, settings, documents and models stay in one folder on your device. Nothing
 | macOS | `~/Library/Application Support/com.vortexq8.app` |
 | Android, iOS | The private storage of the app |
 
-You can keep the models somewhere else, for example on a larger drive, with **Settings > Models folder**.
+Models are large, the strongest ones have 17 to 36 GB. The **Models** page says where they are kept and how much space is free there. **Change folder** chooses another drive for them, and moves the ones you have if you want. Model files that you already own can stay where they are: add them with **Add your own**.
 
 ## Build it yourself
 

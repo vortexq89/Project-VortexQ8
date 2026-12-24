@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
@@ -9,6 +8,7 @@ import '../controllers/model_controller.dart';
 import '../controllers/navigation.dart';
 import '../controllers/theme_controller.dart';
 import '../main.dart' show appName, appRepository, appVersion;
+import '../models/file_size.dart';
 import '../services/background_optimizer_service.dart';
 import '../services/chat_storage_service.dart';
 import '../services/llm_service.dart';
@@ -115,7 +115,8 @@ class SettingsScreen extends StatelessWidget {
         SettingRow(
           title: 'Models folder',
           description: manager.canChooseFolder
-              ? 'Files in the old folder stay there when you change it.'
+              ? 'Choose a drive with a lot of room. The strongest models have '
+                    '17 to 36 GB.'
               : null,
           child: Obx(() {
             manager.tick.value; // Changes with the folder
@@ -132,10 +133,15 @@ class SettingsScreen extends StatelessWidget {
                     color: context.c.muted,
                   ),
                 ),
+                if (manager.freeSpace.value case final free?)
+                  Text(
+                    '${formatSize(free)} free',
+                    style: TextStyle(fontSize: 13, color: context.c.muted),
+                  ),
                 if (manager.canChooseFolder) ...[
                   const SizedBox(height: 12),
                   OutlinedButton(
-                    onPressed: () => _changeFolder(manager),
+                    onPressed: models.chooseModelsFolder,
                     child: const Text('Change folder'),
                   ),
                 ],
@@ -195,21 +201,6 @@ class SettingsScreen extends StatelessWidget {
     alignment: Alignment.centerLeft,
     child: OutlinedButton(onPressed: onPressed, child: Text(label)),
   );
-
-  Future<void> _changeFolder(ModelManager manager) async {
-    try {
-      final folder = await FilePicker.platform.getDirectoryPath();
-      if (folder == null) return;
-      await manager.changeFolder(folder);
-      if (manager.modelsDir != folder) {
-        notify(
-          'The app is on a portable drive and keeps using its Shared folder.',
-        );
-      }
-    } catch (e) {
-      notify('The folder was not changed. ${errorText(e)}', isError: true);
-    }
-  }
 
   Future<void> _deleteChats(ChatController chats) async {
     final confirmed = await confirm(

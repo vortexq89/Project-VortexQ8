@@ -43,7 +43,8 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - The app looks at the memory and the graphics card, and suggests the model that gives the best answers on this device. If that one is a long download, a smaller one stands next to it.
 - When the device can run a much better model than the ones you have, a new chat says so.
 - Filters by purpose, and the size, the memory it needs and the license of each model.
-- Add your own models from a file, a folder or a link. The address of a file page on Hugging Face works too.
+- Add your own models from a file, a folder or a link. On a computer the files stay where they are, and nothing is copied. The address of a file page on Hugging Face works too.
+- The Models page says where models are kept, and how much space is free there. Before a download fills the drive, the app asks for a folder on another one. It can move the models that you already have.
 - The model from last time loads by itself with the first question.
 
 **Settings**
@@ -96,7 +97,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Models that think before they answer showed their thoughts as part of the answer.
 - The speed counted the time to read the question, so it was too low.
 - Two chats that started at the same moment could replace each other.
-- Importing a model on a computer moved the file out of its folder. It is copied now, and a cancelled import leaves nothing behind.
+- Importing a model on a computer moved the file out of its folder. It stays there now, and the app reads it from there.
 - A download that was refused or cut off could end up as a damaged model, and one could wait forever for a server that went quiet. Downloads now go on by themselves when the connection is back, continue where they stopped, and say what went wrong.
 - A link that leads to a web page, for example to a login, no longer ends up as a model.
 - Two downloads at the same time could stop each other.

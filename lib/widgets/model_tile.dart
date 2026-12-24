@@ -120,10 +120,12 @@ class ModelTile extends StatelessWidget {
     bool isDownloaded,
   ) {
     final size = model.sizeGb;
+    final folder = Get.find<ModelManager>().linkedFolder(model.filename);
     final facts = [
       if (size > 0) '${size.toStringAsFixed(1)} GB',
       if (model.minRamGb > 0) 'needs ${model.minRamGb} GB of memory',
       if (model.license.isNotEmpty) '${model.license} license',
+      if (folder != null) 'in $folder',
     ].join(', ');
     final style = TextStyle(fontSize: 13, height: 1.45, color: context.c.muted);
     final device = models.device.value;
@@ -159,15 +161,19 @@ class ModelTile extends StatelessWidget {
     ModelController models,
     bool isDownloaded,
   ) {
+    // A file in a folder of the user is only taken off the list.
+    final isDeleted =
+        isDownloaded &&
+        Get.find<ModelManager>().linkedFolder(model.filename) == null;
     return PopupMenuButton<VoidCallback>(
       icon: Icon(Icons.more_horiz_rounded, size: 20, color: context.c.muted),
       tooltip: 'Model options',
       onSelected: (action) => action(),
       itemBuilder: (_) => [
         PopupMenuItem(
-          value: () => _delete(models, isDownloaded),
+          value: () => _delete(models, isDownloaded, isDeleted),
           child: Text(
-            isDownloaded ? 'Delete' : 'Take off the list',
+            isDeleted ? 'Delete' : 'Take off the list',
             style: TextStyle(color: context.c.danger),
           ),
         ),
@@ -175,8 +181,12 @@ class ModelTile extends StatelessWidget {
     );
   }
 
-  Future<void> _delete(ModelController models, bool isDownloaded) async {
-    if (isDownloaded) {
+  Future<void> _delete(
+    ModelController models,
+    bool isDownloaded,
+    bool isDeleted,
+  ) async {
+    if (isDeleted) {
       final confirmed = await confirm(
         title: 'Delete this model?',
         message: [

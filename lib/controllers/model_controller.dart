@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:get/get.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as p;
 
 import '../models/ai_model_info.dart';
 import '../models/file_size.dart';
@@ -65,8 +66,8 @@ class ModelController extends GetxController {
 
   /// Download a model.
   Future<void> downloadModel(AiModelInfo model) async {
-    final confirmed = await _confirmLargeModel(model.loadedGb);
-    if (!confirmed) return;
+    if (!await _confirmLargeModel(model.loadedGb)) return;
+    if (!await _hasRoomFor(model)) return;
 
     final log = _log;
     log?.info(
@@ -324,15 +325,15 @@ class ModelController extends GetxController {
     );
   }
 
-  /// Import a .gguf file via file picker.
+  /// Adds a model file that the user has. A computer uses it where it is, and a
+  /// phone takes over the copy that its file picker makes.
   Future<void> importModelFromFile() async {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.any,
         onFileLoading: (FilePickerStatus status) {
-          if (status == FilePickerStatus.picking) {
-            // The file picker is caching the file to local storage.
-            // This blocks the result for large files, so we show the UI early!
+          if (status == FilePickerStatus.picking && isPhone) {
+            // The copy of a large file takes a while.
             loadingModelFilename.value = 'Your model';
             isImportingModel.value = true;
             loadingProgress.value = 0.0; // Spinner mode
@@ -340,147 +341,183 @@ class ModelController extends GetxController {
           }
         },
       );
+      if (result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      if (!file.name.toLowerCase().endsWith('.gguf')) {
+        notify('Choose a file that ends in .gguf.', isError: true);
+        return;
+      }
+      if (!await _confirmLargeModel(file.size / bytesPerGb)) return;
 
-      if (result != null && result.files.isNotEmpty) {
-        final file = result.files.single;
-        final name = file.name;
-
-        if (!name.endsWith('.gguf')) {
-          notify('Choose a file that ends in .gguf.', isError: true);
+      if (!isPhone) {
+        if (!await _manager.linkModel(file.path!)) {
+          notify('There already is a model with this name.', isError: true);
           return;
         }
-
-        final sizeGb = file.size / bytesPerGb;
-        final confirmed = await _confirmLargeModel(sizeGb);
-        if (!confirmed) return;
-
-        loadingModelFilename.value = name;
+      } else {
+        loadingModelFilename.value = file.name;
         isImportingModel.value = true;
         loadingStatusMsg.value = 'Copying to the models folder...';
         loadingProgress.value = 0.0;
-
         if (file.path != null) {
-          // Moves the picker's temporary copy on mobile, copies on desktop
-          await _manager.importPickedFile(
+          await _manager.moveModel(
             file.path!,
-            name,
-            onProgress: (p) => loadingProgress.value = p,
-            checkCancelled: () => !isImportingModel.value,
+            file.name,
+            onProgress: (progress) => loadingProgress.value = progress,
+            isCancelled: () => !isImportingModel.value,
           );
         } else if (file.readStream != null) {
-          // Stream if path is somehow null
           await _manager.importModelFromStream(
-            filename: name,
+            filename: file.name,
             stream: file.readStream!,
             totalBytes: file.size,
-            onProgress: (p) => loadingProgress.value = p,
+            onProgress: (progress) => loadingProgress.value = progress,
             checkCancelled: () => !isImportingModel.value,
           );
         }
-
         if (!isImportingModel.value) return; // Cancelled
-
-        // Check if a model with this filename already exists in the catalog
-        final exists = _manager.catalog.any((m) => m.filename == name);
-
-        if (!exists) {
-          // Add to catalog so it shows up in the UI
-          final customModel = AiModelInfo(
-            id: 'custom_${DateTime.now().millisecondsSinceEpoch}',
-            name: name.replaceAll('.gguf', ''),
-            filename: name,
-            url: 'local',
-            sizeGb: sizeGb,
-            isCustom: true,
-          );
-          _manager.addCustomModel(customModel);
-        }
-
-        notify('$name is in your library.');
       }
+      _addToList(file.name, file.size);
+      notify('${file.name} is in your library.');
     } catch (e) {
-      notify('The model was not imported. ${errorText(e)}', isError: true);
+      notify('The model was not added. ${errorText(e)}', isError: true);
     } finally {
-      isImportingModel.value = false;
-      loadingStatusMsg.value = '';
-      loadingProgress.value = 0.0;
-      loadingModelFilename.value = null;
-
-      // Clean up the massive file_picker cache
-      try {
-        await FilePicker.platform.clearTemporaryFiles();
-      } catch (_) {}
+      if (isPhone) {
+        cancelImport();
+        try {
+          await FilePicker.platform.clearTemporaryFiles();
+        } catch (_) {
+          // The system deletes them later.
+        }
+      }
     }
   }
 
-  /// Import from a directory — scan for all .gguf files.
+  /// Adds every model in a folder of a computer. The files stay where they are.
   Future<void> importFromDirectory() async {
     try {
-      final dirPath = await FilePicker.platform.getDirectoryPath();
-      if (dirPath == null) return;
-
-      final dir = Directory(dirPath);
-      final ggufFiles = await dir
-          .list(recursive: true)
-          .where((f) => f is File && f.path.endsWith('.gguf'))
-          .toList();
-
-      if (ggufFiles.isEmpty) {
+      final folder = await FilePicker.platform.getDirectoryPath();
+      if (folder == null) return;
+      final files = [
+        await for (final file in Directory(folder).list(recursive: true))
+          if (file is File && file.path.toLowerCase().endsWith('.gguf')) file,
+      ];
+      if (files.isEmpty) {
         notify('There are no .gguf files in that folder.', isError: true);
         return;
       }
-
-      int imported = 0;
-      for (int i = 0; i < ggufFiles.length; i++) {
-        final file = ggufFiles[i] as File;
-
-        final sizeGb = (await file.length()) / bytesPerGb;
-        final confirmed = await _confirmLargeModel(sizeGb);
-        if (!confirmed) continue;
-
-        loadingModelFilename.value = file.uri.pathSegments.last;
-        isImportingModel.value = true;
-        loadingStatusMsg.value = 'Importing ${i + 1} of ${ggufFiles.length}...';
-        loadingProgress.value = 0.0;
-
-        await _manager.importModel(
-          file.path,
-          onProgress: (p) => loadingProgress.value = p,
-          checkCancelled: () => !isImportingModel.value,
-        );
-
-        if (!isImportingModel.value) return; // Cancelled
-
-        final fileName = file.uri.pathSegments.last;
-        final exists = _manager.catalog.any((m) => m.filename == fileName);
-
-        if (!exists) {
-          // Add to catalog so it shows up in the UI
-          final customModel = AiModelInfo(
-            id: 'custom_${DateTime.now().millisecondsSinceEpoch}_$i',
-            name: fileName.replaceAll('.gguf', ''),
-            filename: fileName,
-            url: 'local',
-            sizeGb: sizeGb,
-            isCustom: true,
-          );
-          _manager.addCustomModel(customModel);
-        }
-
-        imported++;
+      var added = 0;
+      for (final file in files) {
+        if (!await _manager.linkModel(file.path)) continue;
+        _addToList(p.basename(file.path), await file.length());
+        added++;
       }
-
-      notify(
-        imported == 1 ? '1 model imported.' : '$imported models imported.',
-      );
+      notify(switch (added) {
+        0 => 'You already have models with these names.',
+        1 => '1 model added.',
+        _ => '$added models added.',
+      });
     } catch (e) {
-      notify('The model was not imported. ${errorText(e)}', isError: true);
-    } finally {
-      isImportingModel.value = false;
-      loadingStatusMsg.value = '';
-      loadingProgress.value = 0.0;
-      loadingModelFilename.value = null;
+      notify('The models were not added. ${errorText(e)}', isError: true);
     }
+  }
+
+  void _addToList(String filename, int bytes) {
+    if (_manager.catalog.any((model) => model.filename == filename)) return;
+    _manager.addCustomModel(
+      AiModelInfo(
+        id: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+        name: filename.replaceFirst(
+          RegExp(r'\.gguf$', caseSensitive: false),
+          '',
+        ),
+        filename: filename,
+        url: 'local',
+        sizeGb: bytes / bytesPerGb,
+        isCustom: true,
+      ),
+    );
+  }
+
+  /// Lets the user choose the folder for models, and moves the ones that are
+  /// here if they want. Returns whether there is a new folder.
+  Future<bool> chooseModelsFolder() async {
+    if (_manager.downloads.isNotEmpty) {
+      notify(
+        'Wait until the download is finished, or cancel it.',
+        isError: true,
+      );
+      return false;
+    }
+    final old = _manager.modelsDir;
+    try {
+      final folder = await FilePicker.platform.getDirectoryPath();
+      if (folder == null || p.equals(folder, old)) return false;
+      final size = await _manager.sizeOfFolder();
+      final move =
+          size > 0 &&
+          await confirm(
+            title: 'Move your models as well?',
+            message:
+                'There are ${formatSize(size)} of models in $old. They can '
+                'move to the new folder, or stay there. You can use them in '
+                'both cases.',
+            action: 'Move them',
+            cancel: 'Leave them there',
+          );
+      if (move) {
+        // Windows does not let go of a file that is in use.
+        await _llm.unloadModel();
+        loadingModelFilename.value = 'Your models';
+        loadingStatusMsg.value = 'Moving to the new folder...';
+        loadingProgress.value = 0.0;
+        isImportingModel.value = true;
+      }
+      await _manager.changeFolder(
+        folder,
+        move: move,
+        onProgress: (progress) => loadingProgress.value = progress,
+        isCancelled: () => !isImportingModel.value,
+      );
+      if (p.equals(_manager.modelsDir, old)) {
+        notify(
+          'The app is on a portable drive and keeps using its Shared folder.',
+        );
+        return false;
+      }
+      return true;
+    } catch (e) {
+      notify(
+        'Not everything was moved to the new folder. ${errorText(e)}',
+        isError: true,
+      );
+      return false;
+    } finally {
+      if (isImportingModel.value) cancelImport();
+    }
+  }
+
+  /// Whether there is room for [model]. A computer can have another drive for
+  /// it.
+  Future<bool> _hasRoomFor(AiModelInfo model) async {
+    while (!await _manager.hasRoomFor(model)) {
+      final problem =
+          '${model.name} has ${model.sizeGb.toStringAsFixed(1)} GB, and only '
+          '${formatSize(_manager.freeSpace.value ?? 0)} are free';
+      if (!_manager.canChooseFolder) {
+        notify('$problem on this device.', isError: true);
+        return false;
+      }
+      final chooses = await confirm(
+        title: 'There is not enough space',
+        message:
+            '$problem in ${_manager.modelsDir}. Choose a folder on another '
+            'drive for your models, or make some room first.',
+        action: 'Choose a folder',
+      );
+      if (!chooses || !await chooseModelsFolder()) return false;
+    }
+    return true;
   }
 
   /// Check if a model is downloaded.

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,12 +58,14 @@ void main() {
       await _tap(tester, find.text('Add'));
       await _waitFor(tester, find.text(_name));
       await _tap(tester, _inTile('Download'));
-      await _waitFor(
+      // The first model loads by itself, and moves to the top of the page.
+      await _waitUntil(
         tester,
-        _inTile('Load'),
+        'the model is loaded',
+        () => Get.find<LlmService>().isLoaded.value,
         timeout: const Duration(minutes: 15),
       );
-      await _tap(tester, _inTile('Load'));
+      _position(tester).jumpTo(0);
       await _waitFor(tester, _inTile('Unload'));
 
       // A question
@@ -104,6 +107,7 @@ void main() {
 
       // The graphics chip, which gives an answer without one as well
       await _open(tester, AppPage.settings);
+      await _scrollTo(tester, find.text('Graphics card'));
       await _tap(tester, find.text('Graphics card'));
       await _tap(tester, find.text('Reload the model to use this'));
       await _waitUntil(
@@ -178,6 +182,28 @@ Future<void> _open(WidgetTester tester, AppPage page) async {
   final titles = find.text(page.title).hitTestable();
   final wide = isWide(tester.element(titles.first));
   await _tap(tester, wide ? titles.first : titles.last);
+}
+
+/// Where the open page is scrolled to.
+ScrollPosition _position(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(ListView).hitTestable().first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    )
+    .position;
+
+/// Scrolls down to something that is not built before one can see it.
+Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
+  final position = _position(tester);
+  while (finder.evaluate().isEmpty &&
+      position.pixels < position.maxScrollExtent) {
+    position.jumpTo(min(position.pixels + 300, position.maxScrollExtent));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {

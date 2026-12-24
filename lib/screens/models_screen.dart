@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../controllers/model_controller.dart';
 import '../models/ai_model_info.dart';
+import '../models/file_size.dart';
 import '../services/model_manager.dart';
 import '../services/model_suggestions.dart';
 import '../theme/app_theme.dart';
@@ -30,6 +31,8 @@ class _ModelsScreenState extends State<ModelsScreen> {
           'works without a connection from then on.',
       actions: [_addButton(context)],
       children: [
+        _folder(context),
+        const SizedBox(height: 28),
         Obx(() {
           final downloaded = [
             for (final filename in _manager.downloadedModels)
@@ -76,6 +79,40 @@ class _ModelsScreenState extends State<ModelsScreen> {
         }),
       ],
     );
+  }
+
+  /// Where models are kept and how much fits there, because they can fill the
+  /// drive of the system.
+  Widget _folder(BuildContext context) {
+    return Obx(() {
+      _manager.tick.value; // Changes with the folder
+      final free = _manager.freeSpace.value;
+      final style = TextStyle(color: context.c.muted);
+      if (!_manager.canChooseFolder) {
+        return free == null
+            ? const SizedBox.shrink()
+            : Text('${formatSize(free)} are free.', style: style);
+      }
+      return Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 4,
+        children: [
+          Text(
+            [
+              'They are kept in ${_manager.modelsDir}',
+              if (free != null) ', where ${formatSize(free)} are free',
+              '.',
+            ].join(),
+            style: style,
+          ),
+          TextButton(
+            onPressed: _models.chooseModelsFolder,
+            child: const Text('Change folder'),
+          ),
+        ],
+      );
+    });
   }
 
   static String _describe(Device device) {

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
@@ -9,9 +11,15 @@ import '../models/ai_model_info.dart';
 import '../models/file_size.dart';
 import 'app_directories.dart';
 import 'file_download.dart';
+import 'free_space.dart';
 
 /// Manages model catalog, downloads, and local file discovery.
 class ModelManager extends GetxService {
+  /// Reads the free space on the drive of a folder.
+  final Future<int?> Function(String folder) readSpace;
+
+  ModelManager({this.readSpace = readFreeSpace});
+
   final catalog = <AiModelInfo>[].obs;
   final downloadedModels =
       <String>[].obs; // filenames on-disk (list for reactivity)
@@ -20,12 +28,23 @@ class ModelManager extends GetxService {
   final downloads = <String, FileDownload>{}.obs;
   final tick = 0.obs; // force UI refresh counter
 
+  /// Free bytes on the drive of the models folder, or null when the system does
+  /// not say.
+  final freeSpace = Rxn<int>();
+
   late String _modelsDir;
+
+  /// The paths of models that stay where the user has them, by the name of the
+  /// file. A copy of 20 GB would only fill the drive.
+  final _linked = <String, String>{};
 
   Future<ModelManager> init() async {
     _modelsDir = await _getModelsDir();
+    final linked = Hive.box('models_meta').get('linked_files') as Map? ?? {};
+    _linked.addAll(linked.cast<String, String>());
     await _loadCatalog();
     await scanDownloaded();
+    unawaited(measureSpace());
     return this;
   }
 
@@ -53,15 +72,84 @@ class ModelManager extends GetxService {
   bool get canChooseFolder =>
       Platform.isLinux || Platform.isWindows || Platform.isMacOS;
 
-  /// Uses [folder] for models from now on. Files in the old folder stay there.
-  Future<void> changeFolder(String folder) async {
+  /// Uses [folder] for models from now on.
+  ///
+  /// The models in the old folder stay there and in the list, or [move] along.
+  /// Those that are not moved yet when it [isCancelled] stay as well.
+  Future<void> changeFolder(
+    String folder, {
+    bool move = false,
+    void Function(double progress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final old = _modelsDir;
     await Hive.box('settings').put('models_folder', folder);
     _modelsDir = await _getModelsDir();
-    await scanDownloaded();
-    _notifyUI();
+    if (p.equals(old, _modelsDir)) return;
+
+    final files = await _filesIn(old);
+    final all = files.fold(0, (sum, file) => sum + file.lengthSync());
+    var done = 0;
+    try {
+      for (final file in move ? files : const <File>[]) {
+        final size = file.lengthSync();
+        final target = File(_ownPath(p.basename(file.path)));
+        if (await target.exists()) continue;
+        final isMoved = await _move(
+          file,
+          target,
+          onProgress: (bytes) => onProgress?.call((done + bytes) / max(all, 1)),
+          isCancelled: isCancelled,
+        );
+        if (!isMoved) break;
+        done += size;
+      }
+    } finally {
+      for (final file in files) {
+        final name = p.basename(file.path);
+        if (name.endsWith('.gguf') &&
+            await file.exists() &&
+            !await File(_ownPath(name)).exists()) {
+          _linked[name] = file.path;
+        }
+      }
+      await _saveLinks();
+      await scanDownloaded();
+      await measureSpace();
+      _notifyUI();
+    }
   }
 
+  /// The models in [folder], also those that are not completely downloaded.
+  static Future<List<File>> _filesIn(String folder) async => [
+    if (await Directory(folder).exists())
+      await for (final file in Directory(folder).list())
+        if (file is File &&
+            (file.path.endsWith('.gguf') || file.path.endsWith('.gguf.part')))
+          file,
+  ];
+
+  /// The size of the models that [changeFolder] could move.
+  Future<int> sizeOfFolder() async => (await _filesIn(
+    _modelsDir,
+  )).fold<int>(0, (sum, file) => sum + file.lengthSync());
+
   String get modelsDir => _modelsDir;
+
+  /// A computer with a full drive becomes slow, and other programs stop.
+  int get _spaceToKeep => (canChooseFolder ? 5 : 1) * bytesPerGb;
+
+  Future<int?> measureSpace() async =>
+      freeSpace.value = await readSpace(_modelsDir);
+
+  /// Whether [model] can be downloaded without filling the drive.
+  Future<bool> hasRoomFor(AiModelInfo model) async {
+    final free = await measureSpace();
+    if (free == null) return true;
+    final part = File('${_ownPath(model.filename)}.part');
+    final here = part.existsSync() ? part.lengthSync() : 0;
+    return free - (model.sizeGb * bytesPerGb - here) >= _spaceToKeep;
+  }
 
   /// Force all Obx listeners to rebuild.
   void _notifyUI() {
@@ -99,14 +187,12 @@ class ModelManager extends GetxService {
 
   /// Scan the models directory for downloaded .gguf files.
   Future<void> scanDownloaded() async {
-    final dir = Directory(_modelsDir);
-    if (!await dir.exists()) return;
-
-    downloadedModels.value = await dir
-        .list()
-        .where((f) => f is File && f.path.endsWith('.gguf'))
-        .map((f) => p.basename(f.path))
-        .toList();
+    downloadedModels.value = [
+      for (final file in await _filesIn(_modelsDir))
+        if (file.path.endsWith('.gguf')) p.basename(file.path),
+      for (final MapEntry(key: name, value: path) in _linked.entries)
+        if (await File(path).exists()) name,
+    ];
   }
 
   /// The sizes of the files that are here.
@@ -116,9 +202,16 @@ class ModelManager extends GetxService {
           FileStat.statSync(getModelPathByFilename(filename)).size / bytesPerGb,
   };
 
-  String getModelPath(AiModelInfo model) => p.join(_modelsDir, model.filename);
+  String _ownPath(String filename) => p.join(_modelsDir, filename);
+
   String getModelPathByFilename(String filename) =>
-      p.join(_modelsDir, filename);
+      _linked[filename] ?? _ownPath(filename);
+
+  /// The folder of a model that stays where the user has it, or null.
+  String? linkedFolder(String filename) => switch (_linked[filename]) {
+    final path? => p.dirname(path),
+    _ => null,
+  };
   bool isModelDownloaded(AiModelInfo model) =>
       downloadedModels.contains(model.filename);
 
@@ -131,7 +224,9 @@ class ModelManager extends GetxService {
     final filename = model.filename;
     if (isDownloading(filename)) return;
 
-    final path = getModelPath(model);
+    // The file that it was linked to is gone.
+    if (_linked.remove(filename) != null) await _saveLinks();
+    final path = _ownPath(filename);
     final part = File('$path.part');
     final download = downloads[filename] = FileDownload(
       Uri.parse(model.url),
@@ -156,38 +251,56 @@ class ModelManager extends GetxService {
     } finally {
       downloads.remove(filename);
       _notifyUI();
+      unawaited(measureSpace());
     }
   }
 
   void cancelDownload(String filename) => downloads[filename]?.cancel();
 
-  /// Delete a downloaded model.
+  /// Deletes a model. One that stays where the user has it only leaves the
+  /// list.
   Future<void> deleteModel(String filename) async {
-    final file = File(p.join(_modelsDir, filename));
-    if (await file.exists()) {
-      await file.delete();
+    if (_linked.remove(filename) != null) {
+      await _saveLinks();
+    } else {
+      final file = File(_ownPath(filename));
+      if (await file.exists()) await file.delete();
+      unawaited(measureSpace());
     }
     downloadedModels.remove(filename);
   }
 
-  /// Move a model file from cache to the models directory (instant on most file systems).
-  Future<void> moveModel(String sourcePath, String filename) async {
-    final destPath = p.join(_modelsDir, filename);
-    if (sourcePath == destPath) return;
+  /// Uses the model at [path] without a copy. Returns false when there already
+  /// is one with its name.
+  Future<bool> linkModel(String path) async {
+    final filename = p.basename(path);
+    if (p.equals(path, getModelPathByFilename(filename))) return true;
+    if (downloadedModels.contains(filename)) return false;
+    _linked[filename] = path;
+    await _saveLinks();
+    downloadedModels.add(filename);
+    return true;
+  }
 
-    final sourceFile = File(sourcePath);
-    if (!await sourceFile.exists()) return;
+  Future<void> _saveLinks() =>
+      Hive.box('models_meta').put('linked_files', {..._linked});
 
-    // Try to move the file instantly (rename)
-    try {
-      await sourceFile.rename(destPath);
-    } catch (e) {
-      // Fallback to copy if rename fails (e.g. across different partitions)
-      await sourceFile.copy(destPath);
-      await sourceFile.delete();
-    }
-
-    if (!downloadedModels.contains(filename)) {
+  /// Takes over the copy at [path], which the file picker of a phone makes.
+  Future<void> moveModel(
+    String path,
+    String filename, {
+    void Function(double progress)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final file = File(path);
+    final size = max(await file.length(), 1);
+    final isMoved = await _move(
+      file,
+      File(_ownPath(filename)),
+      onProgress: (bytes) => onProgress?.call(bytes / size),
+      isCancelled: isCancelled,
+    );
+    if (isMoved && !downloadedModels.contains(filename)) {
       downloadedModels.add(filename);
     }
   }
@@ -242,78 +355,40 @@ class ModelManager extends GetxService {
     }
   }
 
-  /// Import a file the user chose in the file picker.
-  ///
-  /// On Android and iOS the picker returns a temporary copy, so it can be
-  /// moved. On desktop it returns the path of the user's own file, which has
-  /// to stay where it is, so that file is copied instead.
-  Future<void> importPickedFile(
-    String sourcePath,
-    String filename, {
-    bool? isTemporaryCopy,
-    Function(double)? onProgress,
-    bool Function()? checkCancelled,
-  }) {
-    if (isTemporaryCopy ?? (Platform.isAndroid || Platform.isIOS)) {
-      return moveModel(sourcePath, filename);
-    }
-    return importModel(
-      sourcePath,
-      onProgress: onProgress,
-      checkCancelled: checkCancelled,
-    );
-  }
-
-  /// Import a model file from external path with progress tracking.
-  ///
-  /// The source file is never changed. Data goes to a `.part` file first, so a
-  /// cancelled or failed copy cannot leave a broken model behind or damage a
-  /// model that is already in the library.
-  Future<void> importModel(
-    String sourcePath, {
-    Function(double)? onProgress,
-    bool Function()? checkCancelled,
+  /// Moves [source] to [target], also to another drive, and returns false when
+  /// it [isCancelled]. The source is only deleted when everything has arrived.
+  static Future<bool> _move(
+    File source,
+    File target, {
+    void Function(int bytes)? onProgress,
+    bool Function()? isCancelled,
   }) async {
-    final filename = p.basename(sourcePath);
-    final destPath = p.join(_modelsDir, filename);
-
-    if (!p.equals(sourcePath, destPath)) {
-      final sourceFile = File(sourcePath);
-      final partFile = File('$destPath.import.part');
-
-      final totalBytes = await sourceFile.length();
-      if (totalBytes == 0) return;
-
-      final sink = partFile.openWrite();
-      int copiedBytes = 0;
-      bool completed = false;
-
+    if (isCancelled?.call() ?? false) return false;
+    try {
+      await source.rename(target.path);
+      return true;
+    } on FileSystemException {
+      // It is on another drive.
+    }
+    final part = File('${target.path}.moving');
+    var bytes = 0;
+    try {
+      final output = await part.open(mode: FileMode.write);
       try {
-        await for (final chunk in sourceFile.openRead()) {
-          if (checkCancelled?.call() == true) break;
-          sink.add(chunk);
-          // Wait for the disk so a large model is not buffered in memory.
-          await sink.flush();
-          copiedBytes += chunk.length;
-          onProgress?.call(copiedBytes / totalBytes);
+        await for (final chunk in source.openRead()) {
+          if (isCancelled?.call() ?? false) return false;
+          await output.writeFrom(chunk);
+          onProgress?.call(bytes += chunk.length);
         }
-        await sink.close();
-        if (checkCancelled?.call() == true) return;
-        await partFile.rename(destPath);
-        completed = true;
       } finally {
-        if (!completed) {
-          try {
-            await sink.close();
-          } catch (_) {}
-          if (await partFile.exists()) await partFile.delete();
-        }
+        await output.close();
       }
+      await part.rename(target.path);
+    } finally {
+      if (await part.exists()) await part.delete();
     }
-
-    if (!downloadedModels.contains(filename)) {
-      downloadedModels.add(filename);
-    }
+    await source.delete();
+    return true;
   }
 
   /// Add custom model to catalog and persist it.

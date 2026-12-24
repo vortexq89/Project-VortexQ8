@@ -13,6 +13,7 @@ import 'package:project_vortexq8/controllers/theme_controller.dart';
 import 'package:project_vortexq8/main.dart' show registerAdapters;
 import 'package:project_vortexq8/models/attachment_model.dart';
 import 'package:project_vortexq8/models/chat_model.dart';
+import 'package:project_vortexq8/models/file_size.dart';
 import 'package:project_vortexq8/models/message_model.dart';
 import 'package:project_vortexq8/screens/shell.dart';
 import 'package:project_vortexq8/screens/start_screen.dart';
@@ -62,6 +63,7 @@ const _sizes = {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
+  late int free;
 
   setUpAll(() async {
     // The test font is much wider than the real ones.
@@ -89,6 +91,8 @@ void main() {
     await Hive.openBox('settings', bytes: Uint8List(0));
     await Hive.openBox('models_meta', bytes: Uint8List(0));
     Get.put(ThemeController());
+    free = 123 * bytesPerGb;
+    Get.put(ModelManager(readSpace: (_) async => free));
     AppBindings().dependencies();
     await Get.find<ChatStorageService>().init();
     await Get.find<ModelManager>().init();
@@ -224,6 +228,23 @@ void main() {
     // There is nothing to answer with, so it leads to the models.
     expect(currentPage.value, AppPage.models);
     expect(Get.find<ChatController>().chats, isEmpty);
+  });
+
+  testWidgets('asks for another folder when the drive is full', (tester) async {
+    await show(tester, _sizes['a computer']!);
+    currentPage.value = AppPage.models;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('where 123.00 GB are free'), findsOne);
+
+    free = 3 * bytesPerGb;
+    await tester.tap(find.text('Download').first);
+    await tester.pumpAndSettle();
+    expect(find.text('There is not enough space'), findsOne);
+    expect(find.textContaining('only 3.00 GB are free in'), findsOne);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(Get.find<ModelManager>().downloads, isEmpty);
+    expect(find.textContaining('where 3.00 GB are free'), findsOne);
   });
 
   testWidgets('tells that a much better model would run here', (tester) async {

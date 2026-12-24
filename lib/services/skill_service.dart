@@ -74,7 +74,9 @@ class Skill {
   /// `Words: python, pip` before the advice. A word with a question mark is a
   /// weak sign, which takes a second one.
   static List<Skill> parse(String markdown) {
-    final parts = markdown.split(RegExp(r'^## ', multiLine: true));
+    final parts = markdown
+        .replaceAll('\r\n', '\n')
+        .split(RegExp(r'^## ', multiLine: true));
     final group = parts.first.trim().replaceFirst(RegExp(r'^#\s*'), '');
     return [
       for (final part in parts.skip(1))

@@ -156,6 +156,15 @@ void main() {
     }
   });
 
+  test('files with the line ends of Windows give the same skills', () {
+    final text = File('assets/skills/coding.md').readAsStringSync();
+    final expected = Skill.parse(text);
+    final found = Skill.parse(text.replaceAll('\n', '\r\n'));
+    expect(found.map((s) => s.name), expected.map((s) => s.name));
+    expect(found.map((s) => s.words), expected.map((s) => s.words));
+    expect(found.map((s) => s.advice), expected.map((s) => s.advice));
+  });
+
   test('questions get the skill that fits them', () {
     final wrong = [
       for (final MapEntry(key: question, value: name) in _questions.entries)

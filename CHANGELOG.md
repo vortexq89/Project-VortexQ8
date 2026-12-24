@@ -97,6 +97,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Models that think before they answer showed their thoughts as part of the answer.
 - The speed counted the time to read the question, so it was too low.
 - Two chats that started at the same moment could replace each other.
+- An app that was built on Windows did not pick skills for questions, because Git had changed the line ends of their files.
 - Importing a model on a computer moved the file out of its folder. It stays there now, and the app reads it from there.
 - A download that was refused or cut off could end up as a damaged model, and one could wait forever for a server that went quiet. Downloads now go on by themselves when the connection is back, continue where they stopped, and say what went wrong.
 - A link that leads to a web page, for example to a login, no longer ends up as a model.

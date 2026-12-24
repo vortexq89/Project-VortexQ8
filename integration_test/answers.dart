@@ -23,7 +23,8 @@ import 'package:project_vortexq8/services/skill_service.dart';
 ///
 ///     ANSWERS=job.json flutter test integration_test/answers.dart -d windows
 ///
-/// The file `job.json` says what to do. Only the first three are needed:
+/// The file `job.json` says what to do. Only the first two are needed, because
+/// there is a list of questions below:
 ///
 ///     {
 ///       "model": "path of a GGUF file",
@@ -81,7 +82,7 @@ void main() {
     if (job['instructions'] case final String instructions) {
       chats.setSystemPrompt(instructions);
     }
-    for (final entry in job['questions'] as List) {
+    for (final entry in job['questions'] as List? ?? _questions) {
       chats.newChat();
       for (final question in entry is List ? entry : [entry]) {
         time.reset();
@@ -116,3 +117,33 @@ void main() {
     }
   }, timeout: const Timeout(Duration(hours: 6)));
 }
+
+/// A little of everything that people ask.
+const _questions = [
+  'What is the difference between a mutex and a semaphore?',
+  'How do I read a value from another process in C# with ReadProcessMemory? '
+      'Show working code.',
+  'What is the capital of Australia, and why is it not Sydney?',
+  'A shirt costs 40 after a discount of 20 percent, what was the price before?',
+  ['Explain what a B-tree index is', 'When is it slower than no index?'],
+  'Write a short email to my landlord about a broken heater.',
+  'Why did the Roman Empire in the west fall?',
+  'Which planet has the most moons?',
+  'Give me an nmap command that finds all web servers in my network '
+      '192.168.1.0/24 and shows their versions',
+  'How do I make a World of Warcraft addon that shows my health in a small '
+      'frame?',
+  'What is better for a small web shop, PostgreSQL or MongoDB?',
+  "Explain quantum entanglement like I'm 10",
+  'Fix this: for i in range(10) print(i)',
+  "Translate 'The meeting was postponed until further notice' into German and "
+      'French',
+  'Tell me a joke about programmers',
+  ['Who won the FIFA World Cup in 2018?', 'And what was the score?'],
+  r'What does the Windows registry key '
+      r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Run do?',
+  'Plan a 3 day trip to Rome',
+  'My Python program gets slower the longer it runs. How do I find out why?',
+  'Write a PowerShell script that saves the ten largest files on drive C as a '
+      'CSV file',
+];

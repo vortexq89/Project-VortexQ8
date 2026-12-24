@@ -1,0 +1,146 @@
+name: Release
+
+# Builds the app for every system. For a version tag such as v1.0.0, the files
+# are added to a draft release, which is published by hand after a look at it.
+# Started by hand, it only builds, and the files are found on the page of the run.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  windows:
+    # Visual Studio 2022, whose runtime also works on older versions of Windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/flutter
+      - run: flutter build windows --release
+      - run: tool/package_windows.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
+      - uses: ./.github/actions/flutter
+      - run: flutter build linux --release
+      - run: tool/package_linux.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/flutter
+      - name: Get the signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE" ]; then
+            base64 --decode <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing key is set, so the app gets a temporary one. Updates cannot be installed over it."
+          fi
+      - run: flutter build apk --release --target-platform android-arm64
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - run: |
+          mkdir dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/Project-VortexQ8-Android.apk
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/flutter
+      - run: flutter build macos --release
+      - run: |
+          mkdir dist
+          app="build/Project VortexQ8.app"
+          ditto build/macos/Build/Products/Release/project_vortexq8.app "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" dist/Project-VortexQ8-macOS.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: macos
+          path: dist/*
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/flutter
+      # Without a signature. Tools such as AltStore sign it for one device.
+      - run: flutter build ios --release --no-codesign
+      - run: |
+          mkdir -p dist build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../../dist/Project-VortexQ8-iOS.ipa Payload)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ios
+          path: dist/*
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: [checks, windows, linux, android, macos, ios]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          tool/release_notes.sh "${TAG#v}" > notes.md
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --verify-tag \
+              --title "Project VortexQ8 ${TAG#v}" --notes-file notes.md
+          fi
+          gh release upload "$TAG" dist/* --clobber

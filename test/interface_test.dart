@@ -14,6 +14,8 @@ import 'package:project_vortexq8/models/attachment_model.dart';
 import 'package:project_vortexq8/models/chat_model.dart';
 import 'package:project_vortexq8/models/message_model.dart';
 import 'package:project_vortexq8/screens/shell.dart';
+import 'package:project_vortexq8/screens/start_screen.dart';
+import 'package:project_vortexq8/services/app_directories.dart';
 import 'package:project_vortexq8/services/chat_storage_service.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
 import 'package:project_vortexq8/services/llm_service.dart';
@@ -54,8 +56,7 @@ const _sizes = {
 };
 
 void main() {
-  final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
 
   setUpAll(() async {
@@ -76,10 +77,7 @@ void main() {
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('interface-test-');
-    binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      pathProvider,
-      (_) async => dir.path,
-    );
+    testDataDirectory = dir;
     Hive.init(dir.path);
     if (!Hive.isAdapterRegistered(0)) registerAdapters();
     // Kept in memory, because a file is never written in a widget test.
@@ -254,5 +252,24 @@ void main() {
     await show(tester, _sizes['a phone']!);
     await tester.pumpAndSettle();
     expect(find.text('The model did not load'), findsOne);
+  });
+
+  testWidgets('a second copy of the app says that one is open', (tester) async {
+    tester.view.physicalSize = _sizes['a small phone']!;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var tries = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: StartProblem(
+          error: const FileSystemException('lock failed', '/data/chats.lock'),
+          onRetry: () => tries++,
+        ),
+      ),
+    );
+    expect(find.textContaining('already open'), findsOne);
+    await tester.tap(find.text('Try again'));
+    expect(tries, 1);
   });
 }

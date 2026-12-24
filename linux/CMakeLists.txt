@@ -17,8 +17,15 @@ set(APPLICATION_ID "com.vortexq8.app")
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)
 
-# Load bundled libraries from the lib/ directory relative to the binary.
-set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
+# Load bundled libraries from the lib/ directory relative to the binary, and
+# from their own directory. The libraries of plugins are only copied there, so
+# they get these paths right away. Otherwise, they would keep a path of the
+# computer that built them.
+set(CMAKE_INSTALL_RPATH "$ORIGIN/lib:$ORIGIN")
+set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+
+# Leave out a library for Java, which is only needed on Android.
+set(CMAKE_DISABLE_FIND_PACKAGE_JNI ON)
 
 # Root filesystem for cross-building.
 if(FLUTTER_TARGET_PLATFORM_SYSROOT)
@@ -114,7 +121,8 @@ endforeach(bundled_library)
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/linux/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-   COMPONENT Runtime)
+   COMPONENT Runtime
+   PATTERN "native_assets.json" EXCLUDE)
 
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.

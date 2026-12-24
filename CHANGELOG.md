@@ -47,6 +47,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 **Releases**
 - An installer and a portable version for Windows, a .deb package and an archive for Linux, an app for macOS, an APK for Android, and an unsigned IPA for iOS.
 - GitHub checks and tests every push, and builds every release.
+- The .deb package brings every library that the app needs. A test installs it in a clean system and starts the app.
 - An automatic test uses the real app on Windows, Linux and macOS: it downloads a small model, chats, looks something up in a document, stops an answer, switches to the graphics chip and asks through the API.
 
 ### Changed
@@ -61,6 +62,8 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - The creativity setting had no effect.
 - Loading a model could wait forever at about 94%. It now fails with a message that says what to do.
 - Choosing another model during a load could leave the app loading forever.
+- A model that could not be loaded showed the words of the engine. The message now says what to do.
+- Starting the app a second time opened an empty window. It now shows the window that is already open.
 - The app could close without a message while a model loaded. The next start now says what happened, and goes back to the processor when a graphics chip was in use.
 - Answers could repeat their end, or keep running in the background after they were stopped.
 - A chat that became longer than the context could not be continued. The oldest messages are now left out.

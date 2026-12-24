@@ -34,6 +34,26 @@ void main() {
     );
   });
 
+  test('says how to help a computer without a library for the engine', () {
+    const error =
+        'Exception: Failed to load model (size=9 bytes, diagnostics={'
+        'loadedModules=[], registeredBackends=[], devices=[]})';
+    expect(LlmService.loadProblem(error), contains('nstall'));
+    expect(LlmService.loadProblem(error), isNot(contains('damaged')));
+  });
+
+  test('a model that is too large for the graphics chip is explained', () {
+    const error =
+        'LlamaException: Failed to load model from /models/big.gguf '
+        '(Exception: Failed to load model (size=9 bytes, diagnostics={'
+        'registeredBackends=[CPU, Vulkan]}))';
+    expect(
+      LlmService.loadProblem(error, usesGpu: true),
+      contains('graphics chip'),
+    );
+    expect(LlmService.loadProblem(error), contains('damaged'));
+  });
+
   group('with a damaged model file', () {
     late Directory dir;
     late LlmService llm;
@@ -57,6 +77,17 @@ void main() {
       Get.reset();
       await Hive.close();
       await dir.delete(recursive: true);
+    });
+
+    test('the message helps and leaves out the words of the engine', () async {
+      await expectLater(
+        llm.loadModel(model),
+        throwsA(
+          predicate(
+            (e) => '$e'.contains('damaged') && !'$e'.contains('diagnostics'),
+          ),
+        ),
+      );
     });
 
     test('progress stops when loading fails', () async {

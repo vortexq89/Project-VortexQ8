@@ -22,7 +22,7 @@ class StartScreen extends StatefulWidget {
 }
 
 class _StartScreenState extends State<StartScreen> {
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -47,34 +47,55 @@ class _StartScreenState extends State<StartScreen> {
       );
     } catch (e) {
       log.error('The app could not start: $e', source: 'System');
-      if (mounted) setState(() => _error = errorText(e));
+      if (mounted) setState(() => _error = e);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final error = _error;
+    if (error != null) return StartProblem(error: error, onRetry: _start);
+    return const Scaffold(
+      body: Center(
+        child: VortexMark(size: 96, isTurning: true, tokensPerSecond: 15),
+      ),
+    );
+  }
+}
+
+/// Says why the app could not open its files.
+class StartProblem extends StatelessWidget {
+  const StartProblem({super.key, required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = '$error'.contains('lock failed')
+        ? 'The app is already open. Close its other window, then try again.'
+        : 'The app could not open its files.\n${errorText(error)}';
     return Scaffold(
       body: Center(
-        child: error == null
-            ? const VortexMark(size: 96, isTurning: true, tokensPerSecond: 15)
-            : Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'The app could not open its files.\n$error',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: _start,
-                      child: const Text('Try again'),
-                    ),
-                  ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const VortexMark(size: 64),
+                const SizedBox(height: 24),
+                Text(problem, textAlign: TextAlign.center),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: onRetry,
+                  child: const Text('Try again'),
                 ),
-              ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

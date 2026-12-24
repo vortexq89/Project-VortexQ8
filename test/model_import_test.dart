@@ -1,14 +1,13 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:path/path.dart' as p;
+import 'package:project_vortexq8/services/app_directories.dart';
 import 'package:project_vortexq8/services/model_manager.dart';
 
 void main() {
-  final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+  TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory tempDir;
   late ModelManager manager;
@@ -18,10 +17,7 @@ void main() {
 
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('portable-ai-import-');
-    binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      pathProvider,
-      (_) async => tempDir.path,
-    );
+    testDataDirectory = tempDir;
     Hive.init(tempDir.path);
     await Hive.openBox('models_meta');
     await Hive.openBox('settings');
@@ -34,7 +30,6 @@ void main() {
   });
 
   tearDown(() async {
-    binding.defaultBinaryMessenger.setMockMethodCallHandler(pathProvider, null);
     await Hive.close();
     await tempDir.delete(recursive: true);
   });

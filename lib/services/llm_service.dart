@@ -149,7 +149,7 @@ class LlmService extends GetxService {
     final file = File(path);
     if (!await file.exists()) {
       log?.error('Model file not found: $path', source: 'LLM');
-      throw Exception('Model file not found: $path');
+      throw Exception('Its file was not found: $path');
     }
 
     final filename = p.basename(path);
@@ -295,30 +295,47 @@ class LlmService extends GetxService {
       loadedModelPath.value = '';
       await _fullTeardown();
       log?.error('Model load failed: $e', source: 'LLM');
-
-      if (e.toString().contains('Failed to create context')) {
-        throw Exception(
-          'Not enough memory for this context length. '
-          'Choose a shorter one in Settings.',
-        );
-      }
-
-      // Provide a clearer error message for common Android failures
-      if (Platform.isAndroid) {
-        final errStr = e.toString().toLowerCase();
-        if (errStr.contains('memory') || errStr.contains('alloc')) {
-          throw Exception(
-            'Not enough RAM to load this model. '
-            'Choose a shorter context length in Settings, or try a smaller '
-            'model, such as Gemma 2 2B (1.6 GB).',
-          );
-        }
-      }
-      rethrow;
+      throw Exception(
+        loadProblem(
+          '$e',
+          usesGpu: Get.find<ChatStorageService>().backendType != 'cpu',
+        ),
+      );
     } finally {
       progressTimer?.cancel();
       if (!isCancelled()) _resetLoadingState();
     }
+  }
+
+  /// Says what a failed load means. Only the log has the words of the engine.
+  @visibleForTesting
+  static String loadProblem(String error, {bool usesGpu = false}) {
+    if (error.contains('Failed to create context')) {
+      return 'Not enough memory for this context length. '
+          'Choose a shorter one in Settings.';
+    }
+    // The part that uses the processor did not start either.
+    if (error.contains('registeredBackends=[]')) {
+      return Platform.isLinux
+          ? 'Your system is missing a library that it needs. Install '
+                '"libgomp1" (on Fedora "libgomp") with your package manager, '
+                'and start the app again.'
+          : 'A part of the app is missing. Install the app again.';
+    }
+    if (Platform.isAndroid &&
+        RegExp('memory|alloc', caseSensitive: false).hasMatch(error)) {
+      return 'Not enough memory for this model. Choose a shorter context '
+          'length in Settings, or try a smaller model.';
+    }
+    if (error.contains('Failed to load model')) {
+      return usesGpu
+          ? 'The graphics chip may have too little memory for it. Choose fewer '
+                'layers or the processor in Settings. If that does not help, '
+                'download the model again.'
+          : 'Its file may be damaged, or too new for this version of the app. '
+                'Download it again, or try another model.';
+    }
+    return error.replaceFirst('Exception: ', '');
   }
 
   /// Waits until the engine has started.

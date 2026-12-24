@@ -34,15 +34,32 @@ Future<void> main() async {
       return true;
     };
 
-    Hive.init((await appDataDirectory()).path);
     registerAdapters();
+    await _start();
+  }, (error, stack) => debugPrint('Unhandled error: $error\n$stack'));
+}
+
+/// Opens the saved chats and settings, which the app needs from the start.
+Future<void> _start() async {
+  try {
+    Hive.init((await appDataDirectory()).path);
     await Hive.openBox<ChatModel>('chats');
     await Hive.openBox('settings');
     await Hive.openBox('models_meta');
-
-    Get.put(ThemeController());
-    runApp(const VortexApp());
-  }, (error, stack) => debugPrint('Unhandled error: $error\n$stack'));
+  } catch (e, stack) {
+    debugPrint('The app could not start: $e\n$stack');
+    runApp(
+      MaterialApp(
+        title: appName,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark,
+        home: StartProblem(error: e, onRetry: _start),
+      ),
+    );
+    return;
+  }
+  Get.put(ThemeController());
+  runApp(const VortexApp());
 }
 
 void registerAdapters() {

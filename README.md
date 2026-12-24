@@ -40,6 +40,8 @@ The smallest model needs a device with 4 GB of memory. More memory runs better m
 - **macOS** refuses to open it. Go to **System Settings > Privacy & Security** and choose **Open Anyway**.
 - **Android** asks whether your browser may install apps. Allow it.
 
+**On Linux**, `sudo apt install ./Project-VortexQ8-Linux.deb` installs the package with everything it needs. The archive runs from any folder: start `project_vortexq8` in it. It needs GTK 3 and libgomp, which most systems have. On Fedora, `sudo dnf install gtk3 libgomp` adds them.
+
 Every [release](https://github.com/vortexq89/Project-VortexQ8/releases) has a `SHA256SUMS.txt`, so you can check that a file arrived unchanged. The builds for macOS, iPhone and iPad are made automatically and have not been tried on a real device yet. If you use one, [tell me how it goes](https://github.com/vortexq89/Project-VortexQ8/issues).
 
 **The first chat.** The app suggests a model that fits your device. Download it, and ask something.

@@ -28,7 +28,6 @@ class ModelController extends GetxController {
       false.obs; // True when copying file from internal storage
   final loadingStatusMsg = ''.obs;
   final loadingProgress = 0.0.obs; // 0.0 to 1.0
-  final loadError = ''.obs;
   int _loadRequest = 0; // The newest load; older ones leave the state alone
   Future<void> _load = Future.value();
   bool _loadClosedApp = false;
@@ -122,7 +121,6 @@ class ModelController extends GetxController {
     isLoadingModel.value = true;
     loadingStatusMsg.value = 'Preparing...';
     loadingProgress.value = 0.0;
-    loadError.value = '';
 
     try {
       final path = _manager.getModelPathByFilename(filename);
@@ -135,7 +133,6 @@ class ModelController extends GetxController {
       _storage.lastModelId = filename;
     } catch (e) {
       if (request != _loadRequest) return;
-      loadError.value = e.toString();
       LogService? log;
       try {
         log = Get.find<LogService>();

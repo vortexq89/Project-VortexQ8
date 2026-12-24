@@ -49,6 +49,7 @@ jobs:
       - run: xvfb-run -a flutter test integration_test -d linux
       - run: flutter build linux --release
       - run: tool/package_linux.sh
+      - run: tool/test_linux_package.sh
       - uses: actions/upload-artifact@v6
         with:
           name: linux

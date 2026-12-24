@@ -13,6 +13,12 @@ mkdir -p "$work" dist
 
 cp -r "$bundle" "$work/$name"
 cp LICENSE "$work/$name/"
+# The build has some libraries twice, such as libllama.so and libllama.so.0
+for library in "$work/$name"/lib/*.so.0; do
+  if cmp -s "$library" "${library%.0}"; then
+    ln -sf "$(basename "${library%.0}")" "$library"
+  fi
+done
 tar -C "$work" --owner=0 --group=0 -czf dist/Project-VortexQ8-Linux.tar.gz "$name"
 
 root=$work/deb
@@ -40,7 +46,8 @@ Version: $version
 Architecture: amd64
 Maintainer: VortexQ8 <286790035+vortexq89@users.noreply.github.com>
 Installed-Size: $(du -sk "$root/opt" | cut -f1)
-Depends: libc6 (>= 2.38), libstdc++6 (>= 13), libgtk-3-0t64 | libgtk-3-0
+Depends: libc6 (>= 2.38), libstdc++6 (>= 13), libgomp1,
+ libgtk-3-0t64 | libgtk-3-0, libegl1, libgl1, libgles2
 Recommends: zenity | kdialog, libvulkan1
 Section: utils
 Priority: optional

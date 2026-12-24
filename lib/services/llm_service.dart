@@ -10,8 +10,26 @@ import 'package:path/path.dart' as p;
 import '../models/file_size.dart';
 import 'chat_storage_service.dart';
 import 'device_memory.dart';
+import 'function_calls.dart';
+import 'function_prompt.dart';
 import 'gguf_metadata.dart';
 import 'log_service.dart';
+import 'question_reader.dart';
+
+/// The question, with everything that comes before it, is longer than the
+/// context of the model.
+class QuestionTooLong implements Exception {
+  /// Lengths in tokens.
+  final int length;
+  final int room;
+
+  const QuestionTooLong(this.length, this.room);
+
+  @override
+  String toString() =>
+      'This takes $length tokens, but the maximum context length is $room '
+      'tokens. Choose a longer one in the settings.';
+}
 
 /// Wraps llamadart's LlamaEngine for model loading, generation, and lifecycle.
 class LlmService extends GetxService {
@@ -27,6 +45,13 @@ class LlmService extends GetxService {
 
   /// Whether the last answer ended because there was no more room for it.
   final lastAnswerWasCut = false.obs;
+
+  /// How long the last question was, with everything that came before it.
+  int lastPromptTokens = 0;
+
+  /// How much of a long question the model has read, from 0 to 1.
+  final readingProgress = 0.0.obs;
+  late QuestionReader _reader;
 
   /// Context length of the loaded model in tokens, or 0 when none is loaded.
   final contextTokens = 0.obs;
@@ -82,6 +107,9 @@ class LlmService extends GetxService {
   Future<void> _engineTask = Future.value();
 
   bool _stopRequested = false;
+
+  /// Whether the last answer was stopped, for example by another model.
+  bool get wasStopped => _stopRequested;
 
   String get loadedModelFilename {
     final path = loadedModelPath.value;
@@ -273,6 +301,7 @@ class LlmService extends GetxService {
         await storage.setModelBeingLoaded('');
       }
       progressTimer.cancel();
+      _reader = await _readerFor(_engine!);
 
       if (isCancelled()) {
         // User cancelled while loading — full cleanup
@@ -444,18 +473,38 @@ class LlmService extends GetxService {
     return controller.stream;
   }
 
-  /// Waits for an answer that was stopped, and refuses to interrupt others.
-  Future<void> _waitForTurn() async {
-    if (isGenerating.value && _stopRequested) {
-      await isGenerating.stream.firstWhere((generating) => !generating);
+  /// How many answers were asked for and are not done yet.
+  int _inLine = 0;
+  Future<void> _last = Future.value();
+  bool get isBusy => _inLine > 0;
+
+  /// Does [work] when everything that was asked for before is done. The chat
+  /// and the API share the model, and it answers one question at a time.
+  Future<T> inLine<T>(Future<T> Function() work) async {
+    final before = _last;
+    final done = Completer<void>();
+    _last = done.future;
+    _inLine++;
+    await before;
+    try {
+      return await work();
+    } finally {
+      _inLine--;
+      done.complete();
     }
-    if (_engine == null || !isLoaded.value) {
-      throw StateError('No model loaded. Call loadModel() first.');
-    }
-    if (isGenerating.value) {
-      throw StateError('Another generation is already in progress.');
-    }
-    _stopRequested = false;
+  }
+
+  static Future<QuestionReader> _readerFor(LlamaEngine engine) async {
+    final metadata = await engine.getMetadata();
+    return QuestionReader(
+      (text) => engine
+          .generate(text, params: const GenerationParams(maxTokens: 0))
+          .drain(),
+      // Mamba, RWKV and the models that are partly like them
+      canForget: !metadata.keys.any(
+        RegExp(r'\.(ssm|wkv|shortconv)\.').hasMatch,
+      ),
+    );
   }
 
   /// Streams the answer to a chat, without the model's private reasoning.
@@ -539,12 +588,27 @@ class LlmService extends GetxService {
   }
 
   /// Streams an answer, using the chat template that comes with the model.
+  ///
+  /// The first piece is empty. It comes when the question fits, before the
+  /// model reads it, which can take a while. Only one answer can be written at
+  /// a time, see [inLine].
+  ///
+  /// The model may call the functions in [tools], and has to when [mustCall] is
+  /// set. The answer then has the calls in the way that this model writes them,
+  /// see [FunctionCallReader].
   Stream<String> generateChatCompletion({
     required List<LlamaChatMessage> messages,
     GenerationParams params = const GenerationParams(),
+    List<FunctionTool> tools = const [],
+    bool mustCall = false,
   }) async* {
-    await _waitForTurn();
-
+    if (_engine == null || !isLoaded.value) {
+      throw StateError('No model loaded. Call loadModel() first.');
+    }
+    if (isGenerating.value) {
+      throw StateError('Another generation is already in progress.');
+    }
+    _stopRequested = false;
     isGenerating.value = true;
     tokensPerSecond.value = 0.0;
     lastAnswerWasCut.value = false;
@@ -553,21 +617,21 @@ class LlmService extends GetxService {
     var tokenCount = 0;
 
     try {
-      final engine = _engine!;
-      final chunks = stopBeforeCancel(
-        engine.create(
-          messages,
-          // One token at a time, so that the answer appears evenly.
-          params: params.copyWith(streamBatchTokenThreshold: 1),
-          toolChoice: ToolChoice.none,
-          enableThinking: false,
-        ),
-        engine.cancelGeneration,
+      final (question, answer) = await _prepare(
+        messages,
+        params,
+        tools,
+        mustCall,
       );
-      await for (final chunk in chunks) {
-        final choice = chunk.choices.isNotEmpty ? chunk.choices.first : null;
-        final content = choice?.delta.content;
-        if (content == null || content.isEmpty) continue;
+      yield '';
+      await _reader.read(
+        question,
+        isStopped: () => _stopRequested,
+        onProgress: (progress) => readingProgress.value = progress,
+      );
+      if (_stopRequested) return;
+      await for (final content in answer) {
+        if (content.isEmpty) continue;
 
         tokenCount++;
         writing.start();
@@ -579,34 +643,108 @@ class LlmService extends GetxService {
       }
       writing.stop();
       if (!_stopRequested) {
+        // Some tokens arrive together, so the count can be a little too low.
+        final used = lastPromptTokens + tokenCount * 1.02;
         lastAnswerWasCut.value =
-            tokenCount >= params.maxTokens ||
-            await _isContextFull(messages, tokenCount);
+            tokenCount >= params.maxTokens || used >= contextTokens.value - 8;
       }
     } finally {
       lastGenerationTokens.value = tokenCount;
       lastGenerationSpeed.value = tokensPerSecond.value;
+      readingProgress.value = 0;
       isGenerating.value = false;
     }
   }
 
-  /// Whether [messages] and an answer of [answerTokens] fill the context.
-  Future<bool> _isContextFull(
+  /// The text that the engine gets for [messages], and the answer to it. The
+  /// engine starts when something listens to the answer.
+  Future<(String question, Stream<String> answer)> _prepare(
     List<LlamaChatMessage> messages,
-    int answerTokens,
+    GenerationParams params,
+    List<FunctionTool> tools,
+    bool mustCall,
   ) async {
-    try {
-      final prompt = await _engine!.chatTemplate(
-        messages,
-        toolChoice: ToolChoice.none,
-        enableThinking: false,
+    final engine = _engine!;
+    // One token at a time, so that the answer appears evenly.
+    params = params.copyWith(streamBatchTokenThreshold: 1);
+
+    String? prompt;
+    var start = '';
+    if (tools.isNotEmpty || messages.any(_isAboutCalls)) {
+      final metadata = await engine.getMetadata();
+      final template =
+          metadata['tokenizer.chat_template.tool_use'] ??
+          metadata['tokenizer.chat_template'] ??
+          '';
+      Future<String> token(String name) async {
+        final id = int.tryParse(metadata['tokenizer.ggml.${name}_id'] ?? '');
+        return id == null ? '' : engine.detokenize([id], special: true);
+      }
+
+      prompt = functionPrompt(
+        template,
+        messages: messages,
+        tools: tools,
+        bosToken: await token('bos_token'),
+        eosToken: await token('eos_token'),
       );
-      // Some tokens arrive together, so the count can be a little too low.
-      final used = (prompt.tokenCount ?? 0) + answerTokens * 1.02;
-      return used >= contextTokens.value - 8;
-    } catch (_) {
-      return false;
+      if (prompt == null) {
+        messages = explainFunctions(messages, tools, mustCall: mustCall);
+      } else if (mustCall) {
+        start = startOfCall(template, tools.length == 1 ? tools[0].name : null);
+        prompt += start;
+      }
     }
+
+    final hasOwnPrompt = prompt != null;
+    prompt ??= (await engine.chatTemplate(
+      messages,
+      toolChoice: ToolChoice.none,
+      enableThinking: false,
+    )).prompt;
+    lastPromptTokens = await engine.getTokenCount(prompt);
+    if (lastPromptTokens >= contextTokens.value && contextTokens.value > 0) {
+      throw QuestionTooLong(lastPromptTokens, contextTokens.value);
+    }
+
+    if (!hasOwnPrompt) {
+      final answer = stopBeforeCancel(
+        engine.create(
+          messages,
+          params: params,
+          toolChoice: ToolChoice.none,
+          enableThinking: false,
+        ),
+        engine.cancelGeneration,
+      );
+      return (
+        prompt,
+        answer.map((chunk) => chunk.choices.firstOrNull?.delta.content ?? ''),
+      );
+    }
+    final answer = stopBeforeCancel(
+      engine.generate(
+        prompt,
+        params: params.copyWith(
+          stopSequences: [...params.stopSequences, ...endsOfAnswers],
+          preservedTokens: marksOfCalls,
+        ),
+      ),
+      engine.cancelGeneration,
+    );
+    return (
+      prompt,
+      withoutThoughts(start.isEmpty ? answer : _after(start, answer)),
+    );
+  }
+
+  static bool _isAboutCalls(LlamaChatMessage message) => message.parts.any(
+    (part) => part is LlamaToolCallContent || part is LlamaToolResultContent,
+  );
+
+  static Stream<String> _after(String start, Stream<String> answer) async* {
+    yield start;
+    yield* answer;
   }
 
   /// Context length of the loaded model in tokens, or 0 when it is not known.
@@ -640,7 +778,7 @@ class LlmService extends GetxService {
   Future<void> _fullTeardown() async {
     if (_engine != null) {
       // The engine finishes the current answer before it handles anything else
-      _engine!.cancelGeneration();
+      await stopGeneration();
       try {
         await _engine!.dispose();
       } catch (_) {

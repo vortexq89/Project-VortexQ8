@@ -114,6 +114,35 @@ Remove a Windows service with sc delete.
       expect(find('gardens', [first]), hasLength(3));
     });
 
+    test('leaves out questions that are only about an attached file', () {
+      final path = write('guide.txt', '''
+$filler
+
+# Titles
+
+A good title for a text has three words and names the main point.
+
+# Safe mode
+
+CreateFile opens files. Safe mode starts Windows without services.
+''');
+      List<String> find(String question, {bool hasFiles = true}) => [
+        for (final passage in searchKnowledge(
+          [path],
+          question,
+          hasFiles: hasFiles,
+        ))
+          passage.section,
+      ];
+      const title = 'Give this text a title of three words.';
+      expect(find(title), isEmpty);
+      expect(find(title, hasFiles: false), ['Titles']);
+      expect(find('Is it safe?'), isEmpty);
+
+      expect(find('Does it stop services in safe mode?'), ['Safe mode']);
+      expect(find('What does CreateFile do?'), ['Safe mode']);
+    });
+
     test('leaves out a weak match in a large file', () {
       final large = write(
         'large.txt',

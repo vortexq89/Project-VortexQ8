@@ -50,7 +50,7 @@ const _maxWords = 32;
 /// Common words that say little about the subject of a question.
 final _commonWords = {
   for (final word
-      in 'a about all also am an and any anything are as at be been but by can '
+      in 'a about all also am an and any anything are as at be been between but '
               'could did do does doing don else even every explain for from '
               'get give good had has have hello help here hey hi how i if in '
               'into is it its just know let like look lot made make many me '
@@ -61,13 +61,40 @@ final _commonWords = {
               'very want was way we were what when where which while who why '
               'will with work would write yes you your '
               // How to answer, rather than what about.
-              'again another answer brief briefly bullet continue detail '
-              'detailed exactly example five four longer paragraph question '
-              'reply rewrite sentence short shorter shortly simpler simply '
-              'stopped sure three translate two'
+              'again another answer arabic brief briefly bullet chinese '
+              'continue detail detailed english exactly example five four '
+              'french german hindi italian japanese korean longer paragraph '
+              'portuguese question reply rewrite russian sentence short '
+              'shorter shortly simpler simply spanish stopped sure three '
+              'translate translation turkish two'
           .split(' '))
     _hashWord(utf8.encode(word)),
 };
+
+/// Words about a file that the user attached and what to do with it, as in
+/// "What is the main point of this text?". They only look like a subject.
+final _wordsAboutFiles = {
+  for (final word
+      in 'abstract article attached attachment author book bug change chapter '
+              'check code comment conclusion content convert correct correctly '
+              'date describe description document edit email error extract fact '
+              'feedback file find finding first fix formal friendly function '
+              'gist grammar headline idea identify image important improve '
+              'improvement issue language last letter line list '
+              'main mean meaning mention mentioned message method mistake name '
+              'note number opinion optimise optimize outline overview page '
+              'paper part pdf phrase picture point polite problem professional '
+              'program quote read refactor report review script second section '
+              'source spelling statement story style subject suggest '
+              'suggestion summarise summarize summary table takeaway test text '
+              'think third title tldr tone topic typo understand unit version '
+              'word wording written wrong wrote'
+          .split(' '))
+    _hashWord(utf8.encode(word)),
+};
+
+/// How names in code are often written, such as `CreateFile` or `ntdll_32`.
+final _nameInCode = RegExp(r'[a-z][A-Z]|[A-Za-z]\d|\w_\w');
 
 /// Words that point to something said before.
 final _pointers = {
@@ -85,7 +112,8 @@ final _links = {
 
 /// Finds the [count] passages in the text files at [paths] that fit
 /// [question] best, or none when nothing fits well. The questions [earlier] in
-/// the chat help when this one is only understood together with them.
+/// the chat help when this one is only understood together with them. When the
+/// chat [hasFiles], a question is often only about them.
 ///
 /// Every search reads the files, which takes a moment but needs no index and
 /// keeps no text in memory. It blocks, so run it in another isolate.
@@ -93,14 +121,19 @@ List<KnowledgePassage> searchKnowledge(
   List<String> paths,
   String question, {
   List<String> earlier = const [],
+  bool hasFiles = false,
   int count = 3,
 }) {
   final terms = <int, int>{};
   final others = <int>{};
   void addWords(String text) => _forEachWord(utf8.encode(text), (hash, _) {
-    if (_commonWords.contains(hash)) others.add(hash);
-    if (_commonWords.contains(hash) || terms.length >= _maxWords) return;
-    terms.putIfAbsent(hash, () => terms.length);
+    if (_commonWords.contains(hash)) {
+      others.add(hash);
+    } else if (hasFiles && _wordsAboutFiles.contains(hash)) {
+      return;
+    } else if (terms.length < _maxWords) {
+      terms.putIfAbsent(hash, () => terms.length);
+    }
   });
 
   addWords(question);
@@ -113,16 +146,20 @@ List<KnowledgePassage> searchKnowledge(
     addWords(text);
   }
 
+  // One word is rarely a subject in a chat about a file, as in "Is it safe?"
+  final fewest = hasFiles && !question.contains(_nameInCode) ? 2 : 1;
+  final termCounts = {
+    if (!pointsBack && !mayPointBack) ownTerms,
+    terms.length,
+    if (!pointsBack) ownTerms,
+  }..removeWhere((termCount) => termCount < fewest);
+  if (termCounts.isEmpty) return const [];
+
   final scan = _Scan(terms);
   for (final (i, path) in paths.indexed) {
     scan.read(i, File(path).readAsBytesSync());
   }
-
-  for (final termCount in {
-    if (!pointsBack && !mayPointBack) ownTerms,
-    terms.length,
-    if (!pointsBack) ownTerms,
-  }) {
+  for (final termCount in termCounts) {
     final found = scan.best(count, termCount);
     if (found.isNotEmpty) {
       return [for (final match in found) _load(paths[match.file], match)];

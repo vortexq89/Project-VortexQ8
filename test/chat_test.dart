@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:project_vortexq8/controllers/chat_controller.dart';
 import 'package:project_vortexq8/main.dart' show registerAdapters;
+import 'package:project_vortexq8/models/attachment_model.dart';
 import 'package:project_vortexq8/models/chat_model.dart';
 import 'package:project_vortexq8/services/chat_storage_service.dart';
 import 'package:project_vortexq8/services/knowledge_service.dart';
@@ -30,8 +31,19 @@ class _FakeLlm extends LlmService {
   @override
   Future<int> countTokens(String text) async => text.split(' ').length;
 
+  int stops = 0;
+
   @override
-  Future<void> stopGeneration() async => pause?.complete();
+  bool wasStopped = false;
+
+  /// A real model finishes what it is doing.
+  bool needsTimeToStop = false;
+
+  @override
+  Future<void> stopGeneration() async {
+    stops++;
+    if (!needsTimeToStop) pause?.complete();
+  }
 
   @override
   Stream<String> generate({
@@ -49,6 +61,12 @@ class _FakeLlm extends LlmService {
       return;
     }
     yield* Stream.fromIterable(answers.skip(1));
+  }
+}
+
+Future<void> _until(bool Function() isTrue) async {
+  while (!isTrue()) {
+    await Future<void>.delayed(const Duration(milliseconds: 1));
   }
 }
 
@@ -137,15 +155,75 @@ void main() {
   test('keeps what was written when it is stopped', () async {
     llm.pause = Completer();
     final sending = chats.sendMessage('Question');
-    while (chats.activeChat!.messages.length < 2 ||
-        chats.activeChat!.messages.last.content.isEmpty) {
-      await Future<void>.delayed(const Duration(milliseconds: 1));
-    }
+    await _until(() => chats.activeChat!.messages.last.content == 'Hello');
     chats.stopGeneration();
     expect(chats.isGenerating, isFalse);
     await sending;
     expect(chats.activeChat!.messages.last.content, 'Hello');
     expect(chats.activeChat!.messages.last.error, isNull);
+  });
+
+  test('ends a stopped answer at once, while the model still reads', () async {
+    llm
+      ..answers = ['']
+      ..pause = Completer()
+      ..needsTimeToStop = true;
+    final sending = chats.sendMessage('Question');
+    await _until(() => llm.sent.isNotEmpty);
+    chats.stopGeneration();
+    await sending;
+    expect(chats.isGenerating, isFalse);
+    final reply = chats.activeChat!.messages.last;
+    expect(reply.error, 'Stopped before the answer started.');
+
+    // The next question waits until the model is ready again.
+    final first = llm.pause!;
+    llm
+      ..answers = ['Hello', ' again.']
+      ..pause = null;
+    final next = chats.sendMessage('Another question');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(chats.isWaiting.value, isTrue);
+    expect(chats.activeChat!.messages.last.content, isEmpty);
+    first.complete();
+    await next;
+    expect(chats.isWaiting.value, isFalse);
+    expect(chats.activeChat!.messages.last.content, 'Hello again.');
+    expect(reply.content, isEmpty);
+  });
+
+  test('tells an empty answer from one that another model ended', () async {
+    llm.answers = [''];
+    await chats.sendMessage('Hi');
+    final reply = chats.activeChat!.messages.last;
+    expect(reply.error, 'The model ended without an answer.');
+
+    llm.wasStopped = true;
+    await chats.sendMessage('Hi');
+    expect(
+      chats.activeChat!.messages.last.error,
+      'Stopped before the answer started.',
+    );
+  });
+
+  test('waits for the API, and does not stop its answer', () async {
+    final other = Completer<void>();
+    unawaited(llm.inLine(() => other.future));
+    final sending = chats.sendMessage('Question');
+    expect(chats.isWaiting.value, isTrue);
+    chats.stopGeneration();
+    await sending;
+    expect(llm.stops, 0);
+    expect(
+      chats.activeChat!.messages.last.error,
+      'Stopped before the answer started.',
+    );
+
+    final next = chats.regenerate();
+    other.complete();
+    await next;
+    expect(chats.activeChat!.messages.last.content, 'Hello there.');
+    expect(chats.activeChat!.messages, hasLength(2));
   });
 
   test('shows a failure with the message and leaves it out later', () async {
@@ -200,6 +278,30 @@ void main() {
       for (final message in llm.sent) ...message['content']!.split(' '),
     ];
     expect(words.length, inInclusiveRange(900, 1500));
+  });
+
+  test('a question about an attached file leaves the library out', () async {
+    final notes = File('${dir.path}/notes.txt');
+    await notes.writeAsString('# Titles\n\nA title for a text of few words.');
+    await Get.find<KnowledgeService>().add(notes.path);
+    List<String> used() => [
+      for (final message in chats.activeChat!.messages)
+        for (final attachment in message.attachments)
+          if (attachment.isPassage) attachment.name,
+    ];
+    const question = 'Give this text a title of three words.';
+    await chats.sendMessage(question);
+    expect(used(), ['notes.txt › Titles']);
+
+    chats.newChat();
+    chats.pendingAttachments.add(
+      AttachmentModel(name: 'story.txt', text: 'Once upon a time'),
+    );
+    await chats.sendMessage(question);
+    expect(used(), isEmpty);
+    // The file still belongs to the chat with the next question.
+    await chats.sendMessage('Now a longer title for this text');
+    expect(used(), isEmpty);
   });
 
   test('chats that start one right after the other stay apart', () async {

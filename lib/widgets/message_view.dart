@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
+import '../controllers/chat_controller.dart';
 import '../models/message_model.dart';
 import '../services/llm_service.dart';
 import '../theme/app_theme.dart';
@@ -146,16 +147,23 @@ class MessageView extends StatelessWidget {
 
   Widget _activity(BuildContext context) {
     final llm = Get.find<LlmService>();
+    final chats = Get.find<ChatController>();
     return Obx(() {
-      final speed = llm.tokensPerSecond.value;
+      final isWaiting = chats.isWaiting.value;
+      final speed = isWaiting ? 0.0 : llm.tokensPerSecond.value;
+      final read = (llm.readingProgress.value * 100).round();
       return Row(
         children: [
-          VortexMark(size: 24, isTurning: true, tokensPerSecond: speed),
+          VortexMark(size: 24, isTurning: !isWaiting, tokensPerSecond: speed),
           const SizedBox(width: 10),
           Text(
-            message.content.isEmpty
-                ? 'Reading your message'
-                : '${speed.toStringAsFixed(1)} tokens a second',
+            isWaiting
+                ? 'The model is still busy. Your answer comes next'
+                : message.content.isNotEmpty
+                ? '${speed.toStringAsFixed(1)} tokens a second'
+                : read > 0
+                ? 'Reading your message, $read%'
+                : 'Reading your message',
             style: TextStyle(fontSize: 13, color: context.c.faint),
           ),
         ],

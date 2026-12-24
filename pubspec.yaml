@@ -12,6 +12,7 @@ dependencies:
 
   # ── LLM Engine ──────────────────────────────────────────────────
   llamadart: ^0.6.10
+  dinja: ^1.0.0                    # Chat templates with functions
 
   # ── State Management ────────────────────────────────────────────
   get: ^4.7.2                      # GetX - controllers, routing, state

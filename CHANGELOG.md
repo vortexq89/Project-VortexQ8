@@ -15,6 +15,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Rename a chat, copy a whole chat as Markdown, and give one chat its own instructions.
 - "Answer again" for the last answer, and a Continue button when an answer ran out of room.
 - Each answer keeps its speed, in tokens a second.
+- While the model reads a long message or file, the app shows how much of it is done.
 - On a computer, the message field is always ready to type in.
 
 **Answers**
@@ -24,7 +25,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 
 **Files and knowledge**
 - Attach text files, code and PDFs to a message. They are read on the device, and long files are shortened to fit.
-- A knowledge library for your own text files and PDFs. The app searches it before each answer, shows the passages it used, and understands follow-up questions such as "And how do I remove it?". When nothing in the library fits, it stays out of the way.
+- A knowledge library for your own text files and PDFs. The app searches it before each answer, shows the passages it used, and understands follow-up questions such as "And how do I remove it?". When nothing in the library fits, or a question is only about a file that you attached, it stays out of the way.
 - Sixteen ready-made knowledge packs with one tap each: about 140 MB of openly licensed references on reverse engineering, security, programming, operating systems, networking and games.
 
 **Models**
@@ -42,7 +43,11 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - A key, which the app makes by itself.
 - A page with the address, the key, samples for the terminal, Python and JavaScript, and a test request.
 - The first request loads the model from last time, so other programs work right after the app starts.
+- Function calling (`tools`, `tool_choice`), so coding agents can read and change files with your model. It uses the chat format of each model, and explains the functions in words to models that never learned it. Tested with OpenCode and the Python library of OpenAI.
+- Several questions at the same time. They wait for each other instead of being refused, and hear every few seconds that the answer is coming, so that no program gives up.
+- When a program hangs up, the model stops and is free for the next question.
 - Token counts at the end of streamed answers (`stream_options.include_usage`), and `finish_reason: "length"` for an answer that was cut.
+- A question that is too long gets the error `context_length_exceeded`, which tells a program to shorten its chat.
 
 **Releases**
 - An installer and a portable version for Windows, a .deb package and an archive for Linux, an app for macOS, an APK for Android, and an unsigned IPA for iOS.
@@ -55,6 +60,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
 - The number of processor threads follows the device. Leaving one core for drawing made answers 70% faster on a computer with four cores, and larger computers use more of theirs.
 - A long answer is drawn less often while it is written, so phones keep up.
+- "Answer again" starts at once. Before, the model read the whole chat a second time, which took 20 seconds for 1000 tokens on a computer without a graphics card.
 - A computer does not go to sleep while a model downloads, and the screen of a phone may turn off while a model is only loaded.
 
 ### Fixed
@@ -66,6 +72,8 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Starting the app a second time opened an empty window. It now shows the window that is already open.
 - The app could close without a message while a model loaded. The next start now says what happened, and goes back to the processor when a graphics chip was in use.
 - Answers could repeat their end, or keep running in the background after they were stopped.
+- Stop had no effect while the model still read a long message, which can take minutes. It now ends within seconds.
+- The chat showed an error while the model answered a program through the API. It now waits for its turn.
 - A chat that became longer than the context could not be continued. The oldest messages are now left out.
 - Models that think before they answer showed their thoughts as part of the answer.
 - The speed counted the time to read the question, so it was too low.
@@ -78,6 +86,9 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - Models that you added yourself showed a smaller size than on Hugging Face. Sizes are now the same everywhere.
 - Models could not be downloaded on macOS, because the app was not allowed to use the network.
 - macOS 10.15 opened the app, but could not run a model. The app now asks for macOS 11, which the engine needs.
+- Streamed answers of the API arrived in blocks of about 40 words. Every word is now sent at once.
+- The API called its JSON plain text, so the JavaScript library of OpenAI could not use it.
+- An answer of the API could not be longer than 4096 tokens, even with a longer context.
 - A new API port, and letting other devices connect, had no effect until the next start.
 
 ### Security

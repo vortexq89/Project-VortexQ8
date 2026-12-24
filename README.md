@@ -119,9 +119,32 @@ print(answer.choices[0].message.content)
 |---------|--------------|
 | `GET /healthz` | Says whether the server runs. Needs no key |
 | `GET /v1/models` | Names the model that answers |
-| `POST /v1/chat/completions` | Answers a chat, whole or as a stream (`"stream": true`) |
+| `POST /v1/chat/completions` | Answers a chat, whole or as a stream (`"stream": true`), and can call functions (`tools`) |
 
-The server only listens on your own device, until you let other devices connect. Function calling (`tools`) is not supported yet.
+The server only listens on your own device, until you let other devices connect.
+
+### Coding agents
+
+Function calling (`tools`) works too, so a coding agent can read, search and change your files with your own model. For [OpenCode](https://opencode.ai), put this into the `opencode.json` of your project:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "vortexq8/local",
+  "provider": {
+    "vortexq8": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Project VortexQ8",
+      "options": { "baseURL": "http://127.0.0.1:4891/v1", "apiKey": "YOUR_KEY" },
+      "models": {
+        "local": { "name": "Loaded model", "limit": { "context": 16384, "output": 4096 } }
+      }
+    }
+  }
+}
+```
+
+An agent sends thousands of words with every question, so choose a context length of 16384 or more in Settings. A graphics card helps a lot: a processor can need minutes to read the first question. The next ones are quick, because the model remembers what it has read. Gemma 4, Qwen3 and Qwen Coder know how to call functions. The smallest ones do it too, but often miss what matters, so choose the largest model that runs well on your computer.
 
 ## Where your data is
 
@@ -138,7 +161,7 @@ You can keep the models somewhere else, for example on a larger drive, with **Se
 
 ## Build it yourself
 
-You need [Flutter](https://docs.flutter.dev/get-started/install) 3.41 and the tools it asks for on your system: Visual Studio 2022 with C++ on Windows, Xcode on a Mac, the Android SDK for Android, and `clang cmake ninja-build pkg-config libgtk-3-dev` on Linux.
+You need [Flutter](https://docs.flutter.dev/get-started/install) 3.41 and the tools it asks for on your system: Visual Studio 2022 with C++ and the Developer Mode of Windows, Xcode on a Mac, the Android SDK for Android, and `clang cmake ninja-build pkg-config libgtk-3-dev` on Linux.
 
 ```bash
 git clone https://github.com/vortexq89/Project-VortexQ8.git

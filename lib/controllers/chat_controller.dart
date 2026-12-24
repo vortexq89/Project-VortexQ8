@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:get/get.dart';
 
@@ -23,6 +25,10 @@ class ChatController extends GetxController {
 
   /// The chat that an answer is being written in.
   final generatingChatId = RxnString();
+
+  /// Whether that answer has to wait, because the model is still busy with a
+  /// question from the API.
+  final isWaiting = false.obs;
   final temperature = 0.7.obs;
 
   /// Instructions for new chats.
@@ -32,7 +38,8 @@ class ChatController extends GetxController {
   final pendingAttachments = <AttachmentModel>[].obs;
   final isReadingAttachments = false.obs;
 
-  int _lastAnswer = 0;
+  /// Ends the answer that is being written.
+  Completer<void> _stopped = Completer();
 
   bool get isGenerating => generatingChatId.value != null;
 
@@ -151,77 +158,103 @@ class ChatController extends GetxController {
   /// Answers the last message of [chat].
   Future<void> _answer(ChatModel chat) async {
     final question = chat.messages.last;
-    question.attachments.removeWhere((attachment) => attachment.isPassage);
-    final earlier = [
-      for (final message in chat.messages)
-        if (message != question && !message.isSystem && message.error == null)
-          _withoutPassages(message),
-    ];
-
-    final answer = ++_lastAnswer;
-    generatingChatId.value = chat.id;
     final reply = MessageModel(role: MessageRole.assistant, content: '');
     chat.messages.add(reply);
     _save(chat);
 
+    final stopped = _stopped = Completer();
+    generatingChatId.value = chat.id;
+    isWaiting.value = _llm.isBusy;
+    var wasStopped = false;
     try {
-      final contextSize = await _llm.getContextSize();
-      question.attachments.addAll(
-        await _knowledge.findPassages(
-          question.content,
-          contextSize,
-          earlier: [
-            for (final message in earlier)
-              if (message.isUser) message.content,
-          ],
-        ),
-      );
-      final messages = [...earlier, question];
-      await fitAttachments(
-        messages,
-        systemPrompt: chat.systemPrompt,
-        contextSize: contextSize,
-        countTokens: _llm.countTokens,
-      );
-      await _dropOldest(messages, chat.systemPrompt, contextSize);
-      chats.refresh();
-      // Stopped while the files were being prepared
-      if (answer != _lastAnswer || !isGenerating) return;
-
-      final stream = _llm.generate(
-        messages: [for (final message in messages) message.toLlamaMessage()],
-        systemPrompt: chat.systemPrompt,
-        temperature: temperature.value,
-      );
-      final sinceShown = Stopwatch()..start();
-      await for (final token in stream) {
-        reply.content += token;
-        // Drawing a long answer takes a while, so it is drawn less often. A
-        // phone could not keep up otherwise.
-        if (sinceShown.elapsedMilliseconds >= reply.content.length ~/ 40) {
-          chats.refresh();
-          sinceShown.reset();
-        }
-      }
-      if (_llm.lastGenerationSpeed.value > 0) {
-        reply.tokensPerSecond = _llm.lastGenerationSpeed.value;
-      }
-      reply.isCut = _llm.lastAnswerWasCut.value;
-      if (reply.content.trim().isEmpty && isGenerating) {
-        reply.error = 'The model ended without an answer.';
+      // The model may need a moment to stop, which nobody has to wait for.
+      await Future.any([
+        stopped.future,
+        _llm.inLine(() async {
+          if (stopped.isCompleted) return;
+          isWaiting.value = false;
+          await _write(reply, question, chat, stopped);
+          wasStopped = _llm.wasStopped;
+        }),
+      ]);
+      if (reply.content.trim().isEmpty) {
+        reply.error = stopped.isCompleted || wasStopped
+            ? 'Stopped before the answer started.'
+            : 'The model ended without an answer.';
+      } else if (stopped.isCompleted) {
+        reply.tokensPerSecond = _llm.tokensPerSecond.value;
       }
     } catch (e) {
       reply.error = errorText(e);
-    } finally {
-      reply.content = reply.content.trim();
-      if (reply.content.isEmpty && reply.error == null) {
-        reply.error = 'Stopped before the answer started.';
-      }
-      // A stopped answer can end after the next one has started.
-      if (answer == _lastAnswer) generatingChatId.value = null;
-      // It may have been deleted while it was being written.
-      if (chats.contains(chat)) _save(chat);
     }
+    reply.content = reply.content.trim();
+    if (!stopped.isCompleted) generatingChatId.value = null;
+    // It may have been deleted while it was being written.
+    if (chats.contains(chat)) _save(chat);
+  }
+
+  /// Writes the answer to [question] into [reply], until it is [stopped].
+  Future<void> _write(
+    MessageModel reply,
+    MessageModel question,
+    ChatModel chat,
+    Completer<void> stopped,
+  ) async {
+    question.attachments.removeWhere((attachment) => attachment.isPassage);
+    final earlier = [
+      for (final message in chat.messages)
+        if (message != question &&
+            message != reply &&
+            !message.isSystem &&
+            message.error == null)
+          _withoutPassages(message),
+    ];
+    final contextSize = await _llm.getContextSize();
+    question.attachments.addAll(
+      await _knowledge.findPassages(
+        question.content,
+        contextSize,
+        earlier: [
+          for (final message in earlier)
+            if (message.isUser) message.content,
+        ],
+        hasFiles: [
+          ...earlier,
+          question,
+        ].any((message) => message.attachments.isNotEmpty),
+      ),
+    );
+    final messages = [...earlier, question];
+    await fitAttachments(
+      messages,
+      systemPrompt: chat.systemPrompt,
+      contextSize: contextSize,
+      countTokens: _llm.countTokens,
+    );
+    await _dropOldest(messages, chat.systemPrompt, contextSize);
+    chats.refresh();
+    if (stopped.isCompleted) return;
+
+    final stream = _llm.generate(
+      messages: [for (final message in messages) message.toLlamaMessage()],
+      systemPrompt: chat.systemPrompt,
+      temperature: temperature.value,
+    );
+    final sinceShown = Stopwatch()..start();
+    await for (final token in stream) {
+      if (stopped.isCompleted) return;
+      reply.content += token;
+      // Drawing a long answer takes a while, so it is drawn less often. A
+      // phone could not keep up otherwise.
+      if (sinceShown.elapsedMilliseconds >= reply.content.length ~/ 40) {
+        chats.refresh();
+        sinceShown.reset();
+      }
+    }
+    if (_llm.lastGenerationSpeed.value > 0) {
+      reply.tokensPerSecond = _llm.lastGenerationSpeed.value;
+    }
+    reply.isCut = _llm.lastAnswerWasCut.value;
   }
 
   /// Leaves out the oldest messages when a long chat no longer fits.
@@ -311,8 +344,10 @@ class ChatController extends GetxController {
 
   void stopGeneration() {
     if (!isGenerating) return;
-    _llm.stopGeneration();
+    // While it waits, the model answers someone else.
+    if (!isWaiting.value) _llm.stopGeneration();
     generatingChatId.value = null;
+    _stopped.complete();
   }
 
   /// Sets the instructions for new chats.

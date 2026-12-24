@@ -140,11 +140,13 @@ class KnowledgeService extends GetxService {
   }
 
   /// Finds passages for [question], fewer of them when [contextSize] is small.
-  /// The questions [earlier] in the chat help to understand it.
+  /// The questions [earlier] in the chat help to understand it, and whether the
+  /// chat [hasFiles] of the user.
   Future<List<AttachmentModel>> findPassages(
     String question,
     int contextSize, {
     List<String> earlier = const [],
+    bool hasFiles = false,
   }) async {
     if (!isEnabled.value || documents.isEmpty) return const [];
     final count = contextSize >= 4096
@@ -157,6 +159,7 @@ class KnowledgeService extends GetxService {
         [for (final document in documents) document.path],
         question,
         earlier,
+        hasFiles,
         count,
       );
       return [
@@ -184,9 +187,16 @@ class KnowledgeService extends GetxService {
     List<String> paths,
     String question,
     List<String> earlier,
+    bool hasFiles,
     int count,
   ) => Isolate.run(
-    () => searchKnowledge(paths, question, earlier: earlier, count: count),
+    () => searchKnowledge(
+      paths,
+      question,
+      earlier: earlier,
+      hasFiles: hasFiles,
+      count: count,
+    ),
   );
 
   Future<void> _refresh() async {

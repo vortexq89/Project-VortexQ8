@@ -210,7 +210,7 @@ packages:
     source: hosted
     version: "0.7.12"
   dinja:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dinja
       sha256: "34d4e569ceb3d900ab061f16cae947223968cc63d2484a8a4710d5ecfa4ae3a2"

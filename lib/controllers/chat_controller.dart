@@ -29,6 +29,7 @@ class ChatController extends GetxController {
   final isReadingAttachments = false.obs;
 
   StreamSubscription<String>? _genSub;
+  int _lastAnswer = 0;
 
   @override
   void onInit() {
@@ -152,6 +153,7 @@ class ChatController extends GetxController {
         : systemPrompt.value;
 
     // Start generation
+    final answer = ++_lastAnswer;
     isGenerating.value = true;
     streamedResponse.value = '';
 
@@ -181,8 +183,8 @@ class ChatController extends GetxController {
       );
 
       await for (final token in stream) {
-        streamedResponse.value += token;
-        aiMsg.content = streamedResponse.value;
+        aiMsg.content += token;
+        if (answer == _lastAnswer) streamedResponse.value = aiMsg.content;
         // Throttle UI refreshes
         chats.refresh();
       }
@@ -199,8 +201,11 @@ class ChatController extends GetxController {
             r'|<\|pad\|>|</s>|<s>|\[INST\]|\[/INST\]|\[end\]'
           ), '')
           .trim();
-      isGenerating.value = false;
-      streamedResponse.value = '';
+      // A stopped answer can end after the next one has started.
+      if (answer == _lastAnswer) {
+        isGenerating.value = false;
+        streamedResponse.value = '';
+      }
       chat.updatedAt = DateTime.now();
       _storage.saveChat(chat);
       chats.refresh();

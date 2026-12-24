@@ -1,0 +1,1321 @@
+{
+ "version": 1,
+ "generated": "2026-12-24",
+ "total_bytes": 396667197,
+ "packs": [
+  {
+   "id": "reverse-engineering",
+   "file": "reverse-engineering.md",
+   "title": "Reverse engineering",
+   "description": "Courses, malware analysis, mobile apps, firmware, and guides for Ghidra, radare2, x64dbg, WinDbg, GDB, angr and Frida",
+   "group": "Security and reverse engineering",
+   "bytes": 21155159,
+   "sha256": "3667889a9c4cae5a831c8e908e5f12d6299332d4500c63ebc3f06bcbf44bde5b",
+   "sources": [
+    {
+     "name": "Reversing for Everyone (course)",
+     "address": "https://github.com/mytechnotalent/reverse-engineering-tutorial",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Kevin Thomas"
+    },
+    {
+     "name": "Embedded Hacking (course)",
+     "address": "https://github.com/mytechnotalent/embedded-hacking",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Kevin Thomas"
+    },
+    {
+     "name": "Hacking Windows (course)",
+     "address": "https://github.com/mytechnotalent/hacking-windows",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Kevin Thomas"
+    },
+    {
+     "name": "Computing 101 (assembly course)",
+     "address": "https://github.com/pwncollege/computing-101",
+     "license": "BSD 2-Clause",
+     "credit": "Copyright pwn.college"
+    },
+    {
+     "name": "Firmware workshop",
+     "address": "https://github.com/emproof-com/workshop_firmware_reverse_engineering",
+     "license": "GPL 2.0",
+     "credit": "Copyright emproof"
+    },
+    {
+     "name": "Time travel debugging (FLARE)",
+     "address": "https://github.com/mandiant/flare-learning-hub",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Mandiant"
+    },
+    {
+     "name": "Malware analysis notes (OALABS)",
+     "address": "https://github.com/oalabs/research",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright OALABS"
+    },
+    {
+     "name": "Testing handbook",
+     "address": "https://github.com/trailofbits/testing-handbook",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Trail of Bits"
+    },
+    {
+     "name": "OWASP MASTG",
+     "address": "https://github.com/owasp/mastg",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The OWASP Foundation"
+    },
+    {
+     "name": "radare2 book",
+     "address": "https://github.com/radareorg/radare2-book",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The radare2 book authors"
+    },
+    {
+     "name": "Ghidra",
+     "address": "https://github.com/nationalsecurityagency/ghidra",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright National Security Agency"
+    },
+    {
+     "name": "WinDbg",
+     "address": "https://github.com/microsoftdocs/windows-driver-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft"
+    },
+    {
+     "name": "angr",
+     "address": "https://github.com/angr/angr",
+     "license": "BSD 2-Clause",
+     "credit": "Copyright The Regents of the University of California and others"
+    },
+    {
+     "name": "Frida",
+     "address": "https://github.com/frida/frida-website",
+     "license": "MIT",
+     "credit": "Copyright Ole André Vadla Ravnås and others"
+    },
+    {
+     "name": "OWASP FSTM (firmware)",
+     "address": "https://github.com/scriptingxss/owasp-fstm",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Aaron Guzman and the OWASP Foundation"
+    },
+    {
+     "name": "x64dbg",
+     "address": "https://github.com/x64dbg/docs",
+     "license": "MIT",
+     "credit": "Copyright x64dbg"
+    },
+    {
+     "name": "Rizin book",
+     "address": "https://github.com/rizinorg/book",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright The Rizin book authors"
+    },
+    {
+     "name": "Binary Ninja",
+     "address": "https://github.com/vector35/binaryninja-api",
+     "license": "MIT",
+     "credit": "Copyright Vector 35 Inc"
+    },
+    {
+     "name": "GEF",
+     "address": "https://github.com/hugsy/gef",
+     "license": "MIT",
+     "credit": "Copyright crazy rabbidz"
+    },
+    {
+     "name": "jadx",
+     "address": "https://github.com/skylot/jadx",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright skylot"
+    },
+    {
+     "name": "capa",
+     "address": "https://github.com/mandiant/capa",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Mandiant"
+    },
+    {
+     "name": "FLOSS",
+     "address": "https://github.com/mandiant/flare-floss",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Mandiant"
+    },
+    {
+     "name": "Go internals",
+     "address": "https://github.com/golang/go",
+     "license": "BSD 3-Clause",
+     "credit": "Copyright The Go Authors"
+    },
+    {
+     "name": "Delve (Go debugger)",
+     "address": "https://github.com/go-delve/delve",
+     "license": "MIT",
+     "credit": "Copyright Derek Parker and contributors"
+    },
+    {
+     "name": "binwalk (firmware)",
+     "address": "https://github.com/refirmlabs/binwalk",
+     "license": "MIT",
+     "credit": "Copyright ReFirmLabs"
+    },
+    {
+     "name": "unsquashfs and mksquashfs",
+     "address": "https://github.com/plougher/squashfs-tools",
+     "license": "GPL 2.0",
+     "credit": "Copyright Phillip Lougher"
+    },
+    {
+     "name": "UBI Reader (firmware)",
+     "address": "https://github.com/onekey-sec/ubi_reader",
+     "license": "GPL 3.0, https://www.gnu.org/licenses/gpl-3.0.txt",
+     "credit": "Copyright Jason Pruitt and contributors"
+    },
+    {
+     "name": "GoReSym (Go programs)",
+     "address": "https://github.com/mandiant/goresym",
+     "license": "MIT",
+     "credit": "Copyright Mandiant"
+    },
+    {
+     "name": "Speakeasy",
+     "address": "https://github.com/mandiant/speakeasy",
+     "license": "MIT",
+     "credit": "Copyright FireEye, Inc."
+    },
+    {
+     "name": "unblob (firmware extraction)",
+     "address": "https://github.com/onekey-sec/unblob",
+     "license": "MIT",
+     "credit": "Copyright ONEKEY GmbH"
+    },
+    {
+     "name": "Time travel debugging API",
+     "address": "https://github.com/microsoft/windbg-samples",
+     "license": "MIT",
+     "credit": "Copyright Microsoft"
+    },
+    {
+     "name": "Arm ABI",
+     "address": "https://github.com/arm-software/abi-aa",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Arm Limited and its affiliates"
+    },
+    {
+     "name": "LIEF (executable formats)",
+     "address": "https://github.com/lief-project/lief",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Romain Thomas and others"
+    },
+    {
+     "name": "YARA",
+     "address": "https://github.com/virustotal/yara",
+     "license": "BSD 3-Clause",
+     "credit": "Copyright The YARA Authors"
+    },
+    {
+     "name": "pwndbg",
+     "address": "https://github.com/pwndbg/pwndbg",
+     "license": "MIT",
+     "credit": "Copyright Dominik Czarnota and others"
+    },
+    {
+     "name": "RISC-V instruction set",
+     "address": "https://github.com/riscv/riscv-isa-manual",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright RISC-V International and contributors"
+    },
+    {
+     "name": "capa rule (program capabilities)",
+     "address": "https://github.com/mandiant/capa-rules",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Mandiant and the authors named in each rule"
+    },
+    {
+     "name": "MITRE MBC (malware behavior)",
+     "address": "https://github.com/mbcproject/mbc-markdown",
+     "license": "MBC terms of use",
+     "credit": "Copyright The MITRE Corporation"
+    }
+   ]
+  },
+  {
+   "id": "security",
+   "file": "security.md",
+   "title": "Security",
+   "description": "MITRE ATT&CK, web and API security, secure coding and Sigma detection rules",
+   "group": "Security and reverse engineering",
+   "bytes": 17944117,
+   "sha256": "65a8405f1ab870871d37764ebbee530a53e97ca7f1bfe404121066aa09b6bcd4",
+   "sources": [
+    {
+     "name": "MITRE ATT&CK",
+     "address": "https://github.com/mitre-attack/attack-stix-data",
+     "license": "ATT&CK terms of use",
+     "credit": "Copyright The MITRE Corporation"
+    },
+    {
+     "name": "OWASP WSTG",
+     "address": "https://github.com/owasp/wstg",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The OWASP Foundation"
+    },
+    {
+     "name": "OWASP Cheat Sheet",
+     "address": "https://github.com/owasp/cheatsheetseries",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The OWASP Foundation"
+    },
+    {
+     "name": "OWASP ASVS",
+     "address": "https://github.com/owasp/asvs",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The OWASP Foundation"
+    },
+    {
+     "name": "OWASP API Security",
+     "address": "https://github.com/owasp/api-security",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright The OWASP Foundation"
+    },
+    {
+     "name": "Sigma detection rule",
+     "address": "https://github.com/sigmahq/sigma",
+     "license": "Detection Rule License 1.1, https://github.com/SigmaHQ/Detection-Rule-License",
+     "credit": "Copyright the author named in each rule"
+    }
+   ]
+  },
+  {
+   "id": "windows",
+   "file": "windows.md",
+   "title": "Windows",
+   "description": "Win32 programming, Windows internals and Sysinternals",
+   "group": "Operating systems",
+   "bytes": 7105399,
+   "sha256": "3534846e759ec014b65b933174cb7ad73149b0827d9e479a9804dfd3536effbc",
+   "sources": [
+    {
+     "name": "Win32",
+     "address": "https://github.com/microsoftdocs/win32",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft"
+    },
+    {
+     "name": "Sysinternals",
+     "address": "https://github.com/microsoftdocs/sysinternals",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft"
+    }
+   ]
+  },
+  {
+   "id": "linux",
+   "file": "linux.md",
+   "title": "Linux",
+   "description": "The Linux kernel documentation",
+   "group": "Operating systems",
+   "bytes": 14204870,
+   "sha256": "3a3c8466aaf60d135ca4559b36fd0628e827966c3c698a481a1a98bd2b25b42a",
+   "sources": [
+    {
+     "name": "Linux kernel",
+     "address": "https://github.com/torvalds/linux",
+     "license": "GPL 2.0",
+     "credit": "Copyright The Linux kernel authors"
+    }
+   ]
+  },
+  {
+   "id": "macos",
+   "file": "macos.md",
+   "title": "macOS",
+   "description": "The XNU kernel, Apple Silicon internals and macOS security settings",
+   "group": "Operating systems",
+   "bytes": 1358837,
+   "sha256": "6e8e45671b1957d57927375bbfb65a6c103ec6d465b02ca8ef0159d4540b28e0",
+   "sources": [
+    {
+     "name": "Asahi Linux (Apple Silicon)",
+     "address": "https://github.com/asahilinux/docs",
+     "license": "CC BY 3.0, https://creativecommons.org/licenses/by/3.0/",
+     "credit": "Copyright The Asahi Linux contributors"
+    },
+    {
+     "name": "XNU kernel",
+     "address": "https://github.com/apple-oss-distributions/xnu",
+     "license": "Apple Public Source License 2.0",
+     "credit": "Copyright Apple Inc."
+    },
+    {
+     "name": "macOS Security Compliance Project",
+     "address": "https://github.com/usnistgov/macos_security",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright NIST and contributors"
+    },
+    {
+     "name": "Santa",
+     "address": "https://github.com/northpolesec/santa",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright North Pole Security and Google"
+    },
+    {
+     "name": "macOS Security and Privacy Guide",
+     "address": "https://github.com/drduh/macos-security-and-privacy-guide",
+     "license": "MIT",
+     "credit": "Copyright drduh"
+    }
+   ]
+  },
+  {
+   "id": "programming",
+   "file": "programming.md",
+   "title": "Programming",
+   "description": "Python, Rust, Go, Kotlin, Dart, TypeScript, PowerShell, PostgreSQL and Git",
+   "group": "Programming",
+   "bytes": 30594046,
+   "sha256": "b4ddaf408c55e1a54b081cac344f0cad8a38520b6971546e6604e0e252ca99f7",
+   "sources": [
+    {
+     "name": "Python",
+     "address": "https://github.com/python/cpython",
+     "license": "PSF License",
+     "credit": "Copyright Python Software Foundation"
+    },
+    {
+     "name": "Rust book",
+     "address": "https://github.com/rust-lang/book",
+     "license": "MIT",
+     "credit": "Copyright The Rust Project Developers"
+    },
+    {
+     "name": "Rust reference",
+     "address": "https://github.com/rust-lang/reference",
+     "license": "MIT",
+     "credit": "Copyright The Rust Project Developers"
+    },
+    {
+     "name": "Go",
+     "address": "https://github.com/golang/website",
+     "license": "BSD 3-Clause",
+     "credit": "Copyright The Go Authors"
+    },
+    {
+     "name": "Kotlin",
+     "address": "https://github.com/jetbrains/kotlin-web-site",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright JetBrains and contributors"
+    },
+    {
+     "name": "Dart",
+     "address": "https://github.com/dart-lang/site-www",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/, code BSD 3-Clause",
+     "credit": "Copyright The Dart project authors"
+    },
+    {
+     "name": "TypeScript",
+     "address": "https://github.com/microsoft/typescript-website",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft"
+    },
+    {
+     "name": "PowerShell",
+     "address": "https://github.com/microsoftdocs/powershell-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft"
+    },
+    {
+     "name": "PostgreSQL",
+     "address": "https://github.com/postgres/postgres",
+     "license": "PostgreSQL License",
+     "credit": "Copyright PostgreSQL Global Development Group"
+    },
+    {
+     "name": "Git",
+     "address": "https://github.com/git/git",
+     "license": "GPL 2.0",
+     "credit": "Copyright The Git authors"
+    }
+   ]
+  },
+  {
+   "id": "web",
+   "file": "web.md",
+   "title": "Web development",
+   "description": "HTML, CSS and JavaScript from MDN Web Docs",
+   "group": "Programming",
+   "bytes": 19460057,
+   "sha256": "b795a188d1945d711cb62a841b3431f4bd2dc763b8f6f12dca17e376f54254b0",
+   "sources": [
+    {
+     "name": "MDN Web Docs",
+     "address": "https://github.com/mdn/content",
+     "license": "CC BY-SA 2.5, https://creativecommons.org/licenses/by-sa/2.5/",
+     "credit": "Copyright Mozilla Contributors"
+    }
+   ]
+  },
+  {
+   "id": "networking",
+   "file": "networking.md",
+   "title": "Networking",
+   "description": "TCP/IP, routing, DNS, TLS and HTTP, the Wireshark guide and CoreDNS",
+   "group": "Networks and APIs",
+   "bytes": 1900831,
+   "sha256": "eb5397c344d2b06caa5776ebd102bee2b77b4ae0e7786c60b93498a3d734c019",
+   "sources": [
+    {
+     "name": "Computer Networking: Principles, Protocols and Practice",
+     "address": "https://github.com/cnp3/ebook",
+     "license": "CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/",
+     "credit": "Copyright Olivier Bonaventure"
+    },
+    {
+     "name": "Wireshark User Guide",
+     "address": "https://github.com/wireshark/wireshark",
+     "license": "GPL 2.0",
+     "credit": "Copyright Wireshark contributors"
+    },
+    {
+     "name": "CoreDNS (DNS server)",
+     "address": "https://github.com/coredns/coredns",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright The CoreDNS Authors"
+    }
+   ]
+  },
+  {
+   "id": "api",
+   "file": "api.md",
+   "title": "APIs",
+   "description": "OpenAPI, gRPC, GraphQL and mitmproxy",
+   "group": "Networks and APIs",
+   "bytes": 1223669,
+   "sha256": "a653a89575039ca3e540b6dceb346a30fb533c66626593f3ef7c58109482697b",
+   "sources": [
+    {
+     "name": "OpenAPI Specification",
+     "address": "https://github.com/oai/openapi-specification",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright The Linux Foundation"
+    },
+    {
+     "name": "gRPC",
+     "address": "https://github.com/grpc/grpc.io",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright The gRPC Authors"
+    },
+    {
+     "name": "GraphQL specification",
+     "address": "https://github.com/graphql/graphql-spec",
+     "license": "Open Web Foundation Agreement 1.0, https://www.openwebfoundation.org/the-agreements",
+     "credit": "Copyright the GraphQL contributors"
+    },
+    {
+     "name": "mitmproxy (inspecting and changing HTTPS traffic)",
+     "address": "https://github.com/mitmproxy/mitmproxy",
+     "license": "MIT",
+     "credit": "Copyright Aldo Cortesi and the mitmproxy contributors"
+    }
+   ]
+  },
+  {
+   "id": "games",
+   "file": "games.md",
+   "title": "Game consoles and emulators",
+   "description": "Game Boy hardware, the MAME debugger and libretro cores",
+   "group": "Games",
+   "bytes": 1806268,
+   "sha256": "dafc4f15c3c8672b311eabbec60df65b653237ff66704e744bf8d7eb17e430ed",
+   "sources": [
+    {
+     "name": "Pan Docs (Game Boy hardware)",
+     "address": "https://github.com/gbdev/pandocs",
+     "license": "CC0 1.0 (public domain), https://creativecommons.org/publicdomain/zero/1.0/",
+     "credit": "Copyright gbdev contributors"
+    },
+    {
+     "name": "MAME (arcade emulator)",
+     "address": "https://github.com/mamedev/mame",
+     "license": "GPL 2.0",
+     "credit": "Copyright MAMEdev"
+    },
+    {
+     "name": "libretro and RetroArch",
+     "address": "https://github.com/libretro/docs",
+     "license": "MIT",
+     "credit": "Copyright libretro"
+    }
+   ]
+  },
+  {
+   "id": "game-modding",
+   "file": "game-modding.md",
+   "title": "Game modding and automation",
+   "description": "Game hacking course, function hooking, mod loaders, Unity and Unreal tools, Lua, and automation by screen and input",
+   "group": "Games",
+   "bytes": 2404213,
+   "sha256": "2373499e72aefcf3c8184adb2716998ed5027668c071b0d20f9f1a2ecc535284",
+   "sources": [
+    {
+     "name": "Game Hacking Academy",
+     "address": "https://github.com/gamehackingacademy/gamehackingacademy.github.io",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright attilathedud"
+    },
+    {
+     "name": "UE4SS (Lua scripting for Unreal Engine games)",
+     "address": "https://github.com/ue4ss-re/re-ue4ss",
+     "license": "MIT",
+     "credit": "Copyright Narknon and the UE4SS contributors"
+    },
+    {
+     "name": "Harmony (patching .NET and Unity methods at runtime)",
+     "address": "https://github.com/pardeike/harmony",
+     "license": "MIT",
+     "credit": "Copyright Andreas Pardeike"
+    },
+    {
+     "name": "Reloaded-II (mod loader)",
+     "address": "https://github.com/reloaded-project/reloaded-ii",
+     "license": "GPL 3.0",
+     "credit": "Copyright Sewer56"
+    },
+    {
+     "name": "Reloaded.Hooks (function hooking for .NET)",
+     "address": "https://github.com/reloaded-project/reloaded.hooks",
+     "license": "LGPL 3.0",
+     "credit": "Copyright Sewer56"
+    },
+    {
+     "name": "Microsoft Detours (function interception)",
+     "address": "https://github.com/microsoft/detours/wiki",
+     "license": "MIT",
+     "credit": "Copyright Microsoft Corporation"
+    },
+    {
+     "name": "MinHook (API hooking library)",
+     "address": "https://github.com/tsudakageyu/minhook",
+     "license": "BSD 2-Clause",
+     "credit": "Copyright Tsuda Kageyu"
+    },
+    {
+     "name": "SafetyHook (hooking library)",
+     "address": "https://github.com/cursey/safetyhook",
+     "license": "Boost Software License 1.0",
+     "credit": "Copyright cursey"
+    },
+    {
+     "name": "PolyHook 2 (hooking library)",
+     "address": "https://github.com/stevemk14ebr/polyhook_2_0",
+     "license": "MIT",
+     "credit": "Copyright Stephen Eckels"
+    },
+    {
+     "name": "ReClass.NET (memory structure viewer)",
+     "address": "https://github.com/reclassnet/reclass.net",
+     "license": "MIT",
+     "credit": "Copyright the ReClass.NET authors"
+    },
+    {
+     "name": "scanmem and GameConqueror (memory scanner)",
+     "address": "https://github.com/scanmem/scanmem",
+     "license": "GPL 3.0",
+     "credit": "Copyright the scanmem authors"
+    },
+    {
+     "name": "Il2CppDumper (Unity IL2CPP)",
+     "address": "https://github.com/perfare/il2cppdumper",
+     "license": "MIT",
+     "credit": "Copyright Perfare"
+    },
+    {
+     "name": "MelonLoader (Unity mod loader)",
+     "address": "https://github.com/lavagang/melonloader",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Lava Gang"
+    },
+    {
+     "name": "REFramework (scripting for RE Engine games)",
+     "address": "https://github.com/praydog/reframework",
+     "license": "MIT",
+     "credit": "Copyright praydog"
+    },
+    {
+     "name": "Il2CppInterop (Unity IL2CPP from .NET)",
+     "address": "https://github.com/bepinex/il2cppinterop",
+     "license": "LGPL 3.0",
+     "credit": "Copyright the BepInEx team"
+    },
+    {
+     "name": "Cpp2IL (Unity IL2CPP)",
+     "address": "https://github.com/samboycoding/cpp2il",
+     "license": "MIT",
+     "credit": "Copyright Sam Byass"
+    },
+    {
+     "name": "Godot RE Tools",
+     "address": "https://github.com/gdretools/gdsdecomp",
+     "license": "MIT",
+     "credit": "Copyright bruvzg and the GDRE Tools contributors"
+    },
+    {
+     "name": "decomp-toolkit (GameCube and Wii decompilation)",
+     "address": "https://github.com/encounter/decomp-toolkit",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Luke Street"
+    },
+    {
+     "name": "splat (splitting console game binaries)",
+     "address": "https://github.com/ethteck/splat",
+     "license": "MIT",
+     "credit": "Copyright Ethan Roseman"
+    },
+    {
+     "name": "Recast and Detour (navigation meshes)",
+     "address": "https://github.com/recastnavigation/recastnavigation",
+     "license": "zlib license",
+     "credit": "Copyright Mikko Mononen"
+    },
+    {
+     "name": "Lua 5.1",
+     "address": "https://github.com/luadist/lua",
+     "license": "MIT",
+     "credit": "Copyright Lua.org, PUC-Rio"
+    },
+    {
+     "name": "LuaJIT",
+     "address": "https://github.com/luajit/luajit",
+     "license": "MIT",
+     "credit": "Copyright Mike Pall"
+    },
+    {
+     "name": "PyAutoGUI (mouse, keyboard and screen automation)",
+     "address": "https://github.com/asweigart/pyautogui",
+     "license": "BSD 3-Clause",
+     "credit": "Copyright Al Sweigart"
+    },
+    {
+     "name": "Airtest (image-based automation for games and apps)",
+     "address": "https://github.com/airtestproject/airtest",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright NetEase"
+    },
+    {
+     "name": "Poco (UI automation for game engines)",
+     "address": "https://github.com/airtestproject/poco",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright NetEase"
+    },
+    {
+     "name": "MaaFramework (automation by image recognition)",
+     "address": "https://github.com/maaxyz/maaframework",
+     "license": "LGPL 3.0",
+     "credit": "Copyright MaaXYZ"
+    }
+   ]
+  },
+  {
+   "id": "game-methods",
+   "file": "game-methods.md",
+   "title": "Game tool methods",
+   "description": "A guide in 18 chapters to how game tools work, with a practice lab and a table of top games",
+   "group": "Games",
+   "bytes": 110777,
+   "sha256": "bd79f7ef85c2a1ed9727051402c3b3e94c6ccbcb0452481b037546e3262ff8dc",
+   "sources": [
+    {
+     "name": "Game tool methods",
+     "address": "https://github.com/vortexq89/Uncensored-Local-AI-Multiplatform/tree/knowledge-packs/guides/game-methods",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright VortexQ8"
+    }
+   ]
+  },
+  {
+   "id": "wow-api",
+   "file": "wow-api.md",
+   "title": "World of Warcraft API",
+   "description": "Addon programming, secure execution and the full API reference",
+   "group": "Games",
+   "bytes": 3481104,
+   "sha256": "6cf3238ebdbf8a1cc264ad1a30b849fc29e8bfd807ca180e6b48108950f5b8a6",
+   "sources": [
+    {
+     "name": "Warcraft Wiki",
+     "address": "https://warcraft.wiki.gg",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright the Warcraft Wiki contributors"
+    },
+    {
+     "name": "WoW API",
+     "address": "https://github.com/ketho/vscode-wow-api",
+     "license": "MIT",
+     "credit": "Copyright Ketho"
+    }
+   ]
+  },
+  {
+   "id": "minecraft",
+   "file": "minecraft.md",
+   "title": "Minecraft",
+   "description": "Bedrock add-ons and scripts, Java mods, servers, plugins and bots",
+   "group": "Games",
+   "bytes": 6081454,
+   "sha256": "f933dccd80b969ed661b506811a7a481d6775e28edcdfab50504fe58ff187498",
+   "sources": [
+    {
+     "name": "Minecraft Creator (Bedrock add-ons, commands and scripting)",
+     "address": "https://github.com/microsoftdocs/minecraft-creator",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft Corporation"
+    },
+    {
+     "name": "NeoForge (Java Edition mods)",
+     "address": "https://github.com/neoforged/documentation",
+     "license": "MIT",
+     "credit": "Copyright the NeoForged project"
+    },
+    {
+     "name": "Paper, Folia and Velocity (servers and plugins)",
+     "address": "https://github.com/papermc/docs",
+     "license": "BSD 2-Clause",
+     "credit": "Copyright PaperMC"
+    },
+    {
+     "name": "Mineflayer (bots that play over the network)",
+     "address": "https://github.com/prismarinejs/mineflayer",
+     "license": "MIT",
+     "credit": "Copyright Andrew Kelley and the PrismarineJS contributors"
+    },
+    {
+     "name": "Baritone (pathfinding bot)",
+     "address": "https://github.com/cabaletta/baritone",
+     "license": "LGPL 3.0",
+     "credit": "Copyright the Baritone contributors"
+    }
+   ]
+  },
+  {
+   "id": "roblox",
+   "file": "roblox.md",
+   "title": "Roblox",
+   "description": "Creator docs, the engine API reference and the Luau language",
+   "group": "Games",
+   "bytes": 8518180,
+   "sha256": "51b3051e71bbbe204cb6cc79085659e0d19d49df28a2322923e77cee33d1641f",
+   "sources": [
+    {
+     "name": "Roblox Creator Docs",
+     "address": "https://github.com/roblox/creator-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Roblox Corporation"
+    },
+    {
+     "name": "Roblox engine API",
+     "address": "https://github.com/roblox/creator-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Roblox Corporation"
+    },
+    {
+     "name": "Luau",
+     "address": "https://github.com/luau-lang/site",
+     "license": "MIT",
+     "credit": "Copyright Roblox Corporation"
+    }
+   ]
+  },
+  {
+   "id": "game-scripting",
+   "file": "game-scripting.md",
+   "title": "More games",
+   "description": "Plugin and scripting APIs of Final Fantasy XIV, Counter-Strike 2, Terraria, Stardew Valley, Cyberpunk 2077, EVE Online and Steam",
+   "group": "Games",
+   "bytes": 3069748,
+   "sha256": "1f285fbbae2804a8b7cc622417217ff165ba0320aefae26960f440647f103a41",
+   "sources": [
+    {
+     "name": "Dalamud (Final Fantasy XIV plugins)",
+     "address": "https://github.com/goatcorp/dalamud-docs",
+     "license": "MIT",
+     "credit": "Copyright Goat Systems Interactive"
+    },
+    {
+     "name": "FFXIVClientStructs (Final Fantasy XIV client structures)",
+     "address": "https://github.com/aers/ffxivclientstructs",
+     "license": "MIT",
+     "credit": "Copyright aers"
+    },
+    {
+     "name": "CounterStrikeSharp (Counter-Strike 2 server plugins)",
+     "address": "https://github.com/roflmuffin/counterstrikesharp",
+     "license": "GPL 3.0",
+     "credit": "Copyright Roflmuffin"
+    },
+    {
+     "name": "Source 2 Viewer (files of Counter-Strike 2, Dota 2 and Deadlock)",
+     "address": "https://github.com/valveresourceformat/valveresourceformat",
+     "license": "MIT",
+     "credit": "Copyright ValveResourceFormat Contributors"
+    },
+    {
+     "name": "tModLoader (Terraria mods)",
+     "address": "https://github.com/tmodloader/tmodloader/wiki",
+     "license": "MIT",
+     "credit": "Copyright tModLoader Team"
+    },
+    {
+     "name": "SMAPI (Stardew Valley mods)",
+     "address": "https://github.com/pathoschild/smapi",
+     "license": "LGPL 3.0",
+     "credit": "Copyright Pathoschild"
+    },
+    {
+     "name": "redscript (Cyberpunk 2077 scripts)",
+     "address": "https://github.com/jac3km4/redscript",
+     "license": "MIT",
+     "credit": "Copyright jac3km4"
+    },
+    {
+     "name": "EVE Online API (ESI)",
+     "address": "https://github.com/esi/esi-docs",
+     "license": "MIT",
+     "credit": "Copyright CCP hf."
+    },
+    {
+     "name": "ArchiSteamFarm (Steam automation)",
+     "address": "https://github.com/justarchinet/archisteamfarm/wiki",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright JustArchiNET"
+    }
+   ]
+  },
+  {
+   "id": "command-line",
+   "file": "command-line.md",
+   "title": "Command line",
+   "description": "What more than 7,600 commands do, each with examples, on Linux, Windows, macOS, Android and FreeBSD",
+   "group": "Operating systems",
+   "bytes": 4117962,
+   "sha256": "aec7f3f7d8c503ea7c08ea0c614aa98e6aba6a461804a3d49ba5a59ea3afc642",
+   "sources": [
+    {
+     "name": "tldr pages",
+     "address": "https://github.com/tldr-pages/tldr",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright the tldr-pages team and contributors"
+    }
+   ]
+  },
+  {
+   "id": "containers",
+   "file": "containers.md",
+   "title": "Docker and Kubernetes",
+   "description": "The Dockerfile and Compose references, the Docker engine and builds, and Kubernetes concepts, tasks, tutorials and glossary",
+   "group": "Operating systems",
+   "bytes": 6800008,
+   "sha256": "202e69a9f7c7bf77b0a1835b0a141ebb2e63e967bba3fcae2af13498a586f5ea",
+   "sources": [
+    {
+     "name": "Docker",
+     "address": "https://github.com/docker/docs",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Docker, Inc."
+    },
+    {
+     "name": "Kubernetes",
+     "address": "https://github.com/kubernetes/website",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright The Kubernetes Authors"
+    }
+   ]
+  },
+  {
+   "id": "windows-drivers",
+   "file": "windows-drivers.md",
+   "title": "Windows drivers",
+   "description": "Kernel-mode programming, the Windows Driver Frameworks and file system drivers",
+   "group": "Operating systems",
+   "bytes": 4818548,
+   "sha256": "b54832b252dee4d5ace3f581ddd51f10a4af2e97ced4d16d62f6fdb988e17dda",
+   "sources": [
+    {
+     "name": "Windows driver documentation",
+     "address": "https://github.com/microsoftdocs/windows-driver-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft Corporation"
+    }
+   ]
+  },
+  {
+   "id": "freebsd",
+   "file": "freebsd.md",
+   "title": "FreeBSD",
+   "description": "The FreeBSD Handbook, the Architecture Handbook and the Developers Handbook",
+   "group": "Operating systems",
+   "bytes": 2484358,
+   "sha256": "962d659cb6984c62d90289d37b59cf3a086ba40a7aae484f0016bcab179d7974",
+   "sources": [
+    {
+     "name": "FreeBSD Handbook",
+     "address": "https://github.com/freebsd/freebsd-doc",
+     "license": "FreeBSD Documentation License",
+     "credit": "Copyright The FreeBSD Project"
+    },
+    {
+     "name": "FreeBSD Architecture Handbook",
+     "address": "https://github.com/freebsd/freebsd-doc",
+     "license": "FreeBSD Documentation License",
+     "credit": "Copyright The FreeBSD Project"
+    },
+    {
+     "name": "FreeBSD Developers Handbook",
+     "address": "https://github.com/freebsd/freebsd-doc",
+     "license": "FreeBSD Documentation License",
+     "credit": "Copyright The FreeBSD Project"
+    }
+   ]
+  },
+  {
+   "id": "android",
+   "file": "android.md",
+   "title": "Android",
+   "description": "How GrapheneOS hardens Android, and how boot images, modules and root work with Magisk on your own device",
+   "group": "Operating systems",
+   "bytes": 401313,
+   "sha256": "87783f15168515185e57bcacdfd13b13c5d9ad8df5b9aa55efcf4712ff40f748",
+   "sources": [
+    {
+     "name": "GrapheneOS",
+     "address": "https://github.com/grapheneos/grapheneos.org",
+     "license": "MIT",
+     "credit": "Copyright GrapheneOS"
+    },
+    {
+     "name": "Magisk",
+     "address": "https://github.com/topjohnwu/magisk",
+     "license": "GPL 3.0",
+     "credit": "Copyright John Wu and the Magisk contributors"
+    }
+   ]
+  },
+  {
+   "id": "csharp",
+   "file": "csharp.md",
+   "title": "C#",
+   "description": "The C# language: fundamentals, the language reference, how-to articles, LINQ and asynchronous programming",
+   "group": "Programming",
+   "bytes": 4200937,
+   "sha256": "49c713b751b097127e19b6ca7cbdfbc4ca4d94a30db917275405b7dfa9309647",
+   "sources": [
+    {
+     "name": "C# documentation",
+     "address": "https://github.com/dotnet/docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft and the .NET contributors"
+    }
+   ]
+  },
+  {
+   "id": "node-react",
+   "file": "node-react.md",
+   "title": "Node.js and React",
+   "description": "The Node.js API reference, and the React guide and reference",
+   "group": "Programming",
+   "bytes": 7130419,
+   "sha256": "29f1242e7c04352a67f00713387a3a8b6ceb7fb1b35a1b4be2264f5268942a3b",
+   "sources": [
+    {
+     "name": "Node.js API",
+     "address": "https://github.com/nodejs/node",
+     "license": "MIT, https://github.com/nodejs/node/blob/main/LICENSE",
+     "credit": "Copyright the Node.js contributors"
+    },
+    {
+     "name": "React",
+     "address": "https://github.com/reactjs/react.dev",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Meta Platforms, Inc. and affiliates"
+    }
+   ]
+  },
+  {
+   "id": "swift",
+   "file": "swift.md",
+   "title": "Swift",
+   "description": "The Swift Programming Language: the tour, the language guide and the language reference",
+   "group": "Programming",
+   "bytes": 1223867,
+   "sha256": "2d4b3cc6c1995f83f491cb7753ec338e3d0c8e94420c368d87f13de19830ea99",
+   "sources": [
+    {
+     "name": "The Swift Programming Language",
+     "address": "https://github.com/swiftlang/swift-book",
+     "license": "Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0",
+     "credit": "Copyright Apple Inc. and the Swift project authors"
+    }
+   ]
+  },
+  {
+   "id": "machine-learning",
+   "file": "machine-learning.md",
+   "title": "Machine learning",
+   "description": "The scikit-learn user guide, the book Dive into Deep Learning, and running local models with llama.cpp",
+   "group": "Programming",
+   "bytes": 3691035,
+   "sha256": "a88e1cd33d7c0021032f3a3694adf1370e6b3a5a6d2be088e30727c3968e57b3",
+   "sources": [
+    {
+     "name": "scikit-learn user guide",
+     "address": "https://github.com/scikit-learn/scikit-learn",
+     "license": "BSD 3-Clause",
+     "credit": "Copyright the scikit-learn developers"
+    },
+    {
+     "name": "Dive into Deep Learning",
+     "address": "https://github.com/d2l-ai/d2l-en",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Aston Zhang, Zachary C. Lipton, Mu Li and Alexander J. Smola"
+    },
+    {
+     "name": "llama.cpp",
+     "address": "https://github.com/ggml-org/llama.cpp",
+     "license": "MIT",
+     "credit": "Copyright the ggml authors"
+    }
+   ]
+  },
+  {
+   "id": "electronics",
+   "file": "electronics.md",
+   "title": "Electronics",
+   "description": "Arduino and Raspberry Pi: electronics basics, programming microcontrollers, the hardware and its configuration",
+   "group": "Hardware and electronics",
+   "bytes": 1779454,
+   "sha256": "2ce126f2a48aba180a39f1a2f3150592bd34a4757f11b9ecf92a602c03a23156",
+   "sources": [
+    {
+     "name": "Arduino documentation",
+     "address": "https://github.com/arduino/docs-content",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Arduino"
+    },
+    {
+     "name": "Raspberry Pi documentation",
+     "address": "https://github.com/raspberrypi/documentation",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Raspberry Pi Ltd"
+    }
+   ]
+  },
+  {
+   "id": "cryptography",
+   "file": "cryptography.md",
+   "title": "Cryptography",
+   "description": "The book Practical Cryptography for Developers: hashes, keys, ciphers, signatures and elliptic curves, with code",
+   "group": "Security and reverse engineering",
+   "bytes": 383839,
+   "sha256": "5f50c3f22b1ba8486865f0e90a4ac8a67caf2de3e94af7c9b67b98dfa1ae019b",
+   "sources": [
+    {
+     "name": "Practical Cryptography for Developers",
+     "address": "https://github.com/nakov/practical-cryptography-for-developers-book",
+     "license": "MIT",
+     "credit": "Copyright Svetlin Nakov"
+    }
+   ]
+  },
+  {
+   "id": "encyclopedia-1",
+   "file": "encyclopedia-1.md",
+   "title": "Encyclopedia, A to Fi",
+   "description": "General knowledge from Simple English Wikipedia: articles from \"A\" to \"First-past-the-post voting\"",
+   "group": "General knowledge",
+   "bytes": 30021066,
+   "sha256": "a6d356009e16e56b3527d299365c7db925f007b7ec914a1a93b4466d43fab101",
+   "sources": [
+    {
+     "name": "Simple English Wikipedia",
+     "address": "https://simple.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text; the dataset card also names CC BY-SA 3.0 and the GFDL)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "encyclopedia-2",
+   "file": "encyclopedia-2.md",
+   "title": "Encyclopedia, Fi to Ol",
+   "description": "General knowledge from Simple English Wikipedia: articles from \"First-wave feminism\" to \"Olaf Scholz\"",
+   "group": "General knowledge",
+   "bytes": 29993477,
+   "sha256": "3d61a609c1633e2ab6e8e0a6187d7263679eddb8ab2097c274c045f83d8889d4",
+   "sources": [
+    {
+     "name": "Simple English Wikipedia",
+     "address": "https://simple.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text; the dataset card also names CC BY-SA 3.0 and the GFDL)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "encyclopedia-3",
+   "file": "encyclopedia-3.md",
+   "title": "Encyclopedia, Ol to Z",
+   "description": "General knowledge from Simple English Wikipedia: articles from \"Olaf Tryggvason\" to \"Zürich Wilderness Park\"",
+   "group": "General knowledge",
+   "bytes": 29998275,
+   "sha256": "e0c6497d30dc4653c7d82a2d35fe919608a4f8015f498fbb565b88ae327559b8",
+   "sources": [
+    {
+     "name": "Simple English Wikipedia",
+     "address": "https://simple.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text; the dataset card also names CC BY-SA 3.0 and the GFDL)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "wikipedia-1",
+   "file": "wikipedia-1.md",
+   "title": "Encyclopedia in depth, A to Ga",
+   "description": "The most important subjects from the English Wikipedia, each with its lead and the start of its sections: articles from \"A Bar at the Folies-Bergère\" to \"Gaia hypothesis\"",
+   "group": "General knowledge",
+   "bytes": 30098553,
+   "sha256": "449baa02b5b009ea326c6fe4d48aa5fa0e712c5f246d61c7f643235f46619123",
+   "sources": [
+    {
+     "name": "English Wikipedia",
+     "address": "https://en.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "wikipedia-2",
+   "file": "wikipedia-2.md",
+   "title": "Encyclopedia in depth, Ga to Or",
+   "description": "The most important subjects from the English Wikipedia, each with its lead and the start of its sections: articles from \"Gail Dines\" to \"Organic farming\"",
+   "group": "General knowledge",
+   "bytes": 30131680,
+   "sha256": "94382cefebbad2194da69da03a27260ddac5ec9fd2d25d52535803ffcff35f73",
+   "sources": [
+    {
+     "name": "English Wikipedia",
+     "address": "https://en.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "wikipedia-3",
+   "file": "wikipedia-3.md",
+   "title": "Encyclopedia in depth, Or to Z",
+   "description": "The most important subjects from the English Wikipedia, each with its lead and the start of its sections: articles from \"Organic geochemistry\" to \"Zürich\"",
+   "group": "General knowledge",
+   "bytes": 30103913,
+   "sha256": "031687dd53847a0216017830f6e4fc8b4b3bb6d60e72cda8717af40cb16a2732",
+   "sources": [
+    {
+     "name": "English Wikipedia",
+     "address": "https://en.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "wikipedia-computing",
+   "file": "wikipedia-computing.md",
+   "title": "Encyclopedia of computing",
+   "description": "More than 18,000 computing articles from the English Wikipedia of April 2026, the ones that are read most: security, reverse engineering, operating systems, programming languages, file formats, networks, hardware and software",
+   "group": "General knowledge",
+   "bytes": 31350861,
+   "sha256": "4001d031777026dfd6ff8e94987852ad1584770a7b716f483998a5a2c9f1566c",
+   "sources": [
+    {
+     "name": "English Wikipedia",
+     "address": "https://en.wikipedia.org",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/ (the license of Wikipedia text)",
+     "credit": "Copyright the Wikipedia contributors"
+    }
+   ]
+  },
+  {
+   "id": "how-to",
+   "file": "how-to.md",
+   "title": "How-to pages",
+   "description": "Short answers to everyday tasks in Python, JavaScript, Bash, PowerShell, SQL, C, C++, C#, Java, Rust, Git, HTML and CSS, on Linux and with Docker, some common questions explained in plain words, and quick tours of more than 200 languages and tools",
+   "group": "Programming",
+   "bytes": 4978136,
+   "sha256": "b6f02fd21947b901cd14bbcf025c9d981d8a1025bb2d4400987049020ff343fb",
+   "sources": [
+    {
+     "name": "Everyday programming tasks",
+     "address": "https://github.com/vortexq89/Project-VortexQ8/tree/knowledge-packs/guides/everyday-tasks",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright VortexQ8"
+    },
+    {
+     "name": "Short answers",
+     "address": "https://github.com/vortexq89/Project-VortexQ8/tree/knowledge-packs/guides/short-answers",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright VortexQ8"
+    },
+    {
+     "name": "30 seconds of code",
+     "address": "https://github.com/chalarangelo/30-seconds-of-code",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Angelos Chalaris and contributors"
+    },
+    {
+     "name": "Learn X in Y minutes",
+     "address": "https://github.com/adambard/learnxinyminutes-docs",
+     "license": "CC BY-SA 3.0, https://creativecommons.org/licenses/by-sa/3.0/",
+     "credit": "Copyright Adam Bard and the contributors, who are named at https://github.com/adambard/learnxinyminutes-docs"
+    },
+    {
+     "name": "pure bash bible",
+     "address": "https://github.com/dylanaraps/pure-bash-bible",
+     "license": "MIT",
+     "credit": "Copyright Dylan Araps"
+    },
+    {
+     "name": "git tips",
+     "address": "https://github.com/git-tips/tips",
+     "license": "MIT",
+     "credit": "Copyright Hemanth.HM and contributors"
+    },
+    {
+     "name": "The Art of Command Line",
+     "address": "https://github.com/jlevy/the-art-of-command-line",
+     "license": "CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/",
+     "credit": "Copyright Joshua Levy and contributors"
+    }
+   ]
+  },
+  {
+   "id": "powershell",
+   "file": "powershell.md",
+   "title": "PowerShell",
+   "description": "The PowerShell language topic by topic, a first course, and sample scripts for administration",
+   "group": "Programming",
+   "bytes": 2540767,
+   "sha256": "3e212ec0058b52253f1a57c2244a122f71f04f748334a3d834a657fb3c7ca784",
+   "sources": [
+    {
+     "name": "PowerShell documentation",
+     "address": "https://github.com/microsoftdocs/powershell-docs",
+     "license": "CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+     "credit": "Copyright Microsoft Corporation"
+    }
+   ]
+  }
+ ]
+}

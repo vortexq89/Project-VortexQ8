@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
@@ -53,7 +54,10 @@ class LlmService extends GetxService {
   final isLoadingModel = false.obs;
   final loadingProgress = 0.0.obs; // 0.0 to 1.0
   final loadingStatusMsg = ''.obs;
-  bool _loadingCancelled = false;
+
+  /// The newest load. Starting or cancelling a load makes older ones stop.
+  int _loadId = 0;
+  Future<void> _engineTask = Future.value();
 
   bool _stopRequested = false;
 
@@ -83,11 +87,37 @@ class LlmService extends GetxService {
 
   /// Cancel an in-progress model load.
   void cancelLoading() {
-    _loadingCancelled = true;
+    _loadId++;
+    _resetLoadingState();
+  }
+
+  /// Runs [task] after earlier loads and unloads have finished. The engine
+  /// never answers if it is shut down while it is still loading.
+  Future<void> _afterEngineTasks(Future<void> Function() task) {
+    final result = _engineTask.then((_) => task());
+    _engineTask = result.then((_) {}, onError: (_) {});
+    return result;
   }
 
   /// Load a GGUF model from [path] with progress tracking.
-  Future<void> loadModel(String path) async {
+  ///
+  /// Returns without loading when the load is cancelled or replaced.
+  Future<void> loadModel(String path) {
+    final id = ++_loadId;
+    return _afterEngineTasks(() async {
+      if (id == _loadId) await _loadModel(path, () => id != _loadId);
+    });
+  }
+
+  Future<void> _loadModel(String path, bool Function() isCancelled) async {
+    // llamadart has no engine for 32-bit Android
+    if (const [Abi.androidArm, Abi.androidIA32].contains(Abi.current())) {
+      throw Exception(
+        'This is the 32-bit version of the app, and AI models need the 64-bit '
+        'one. Install the 64-bit version if your device supports it.',
+      );
+    }
+
     LogService? log;
     try { log = Get.find<LogService>(); } catch (_) {}
 
@@ -101,7 +131,6 @@ class LlmService extends GetxService {
     final filename = p.basename(path);
     log?.info('Loading model: $filename', source: 'LLM');
 
-    _loadingCancelled = false;
     isLoadingModel.value = true;
     loadingProgress.value = 0.0;
     loadingStatusMsg.value = 'Preparing...';
@@ -119,10 +148,7 @@ class LlmService extends GetxService {
       await _fullTeardown();
       // Give native side time to release resources
       await Future.delayed(const Duration(milliseconds: 500));
-      if (_loadingCancelled) {
-        _resetLoadingState();
-        return;
-      }
+      if (isCancelled()) return;
     }
 
     // Fresh backend + engine for every load — prevents stale native state
@@ -131,10 +157,12 @@ class LlmService extends GetxService {
     try {
       _backend = LlamaBackend();
       _engine = LlamaEngine(_backend!);
+      await waitForEngine(_backend!);
     } catch (e) {
+      // Not disposed: an engine that did not start never confirms it.
       _backend = null;
       _engine = null;
-      _resetLoadingState();
+      if (!isCancelled()) _resetLoadingState();
       log?.error('Engine init failed: $e', source: 'LLM');
       throw Exception(
         'Failed to initialize AI engine. '
@@ -143,23 +171,34 @@ class LlmService extends GetxService {
       );
     }
 
+    Timer? progressTimer;
     try {
+      if (isCancelled()) {
+        await _fullTeardown();
+        return;
+      }
       loadingStatusMsg.value = 'Loading into memory...';
       loadingProgress.value = 0.1;
 
       // Get file size for display
       final fileSize = await file.length();
       final sizeGb = (fileSize / (1024 * 1024 * 1024)).toStringAsFixed(1);
-      loadingStatusMsg.value = 'Loading $sizeGb GB into memory...';
+      if (!isCancelled()) {
+        loadingStatusMsg.value = 'Loading $sizeGb GB into memory...';
+      }
 
-      // Start a timer to animate progress while loading
-      Timer? progressTimer;
+      // The engine does not report progress, so animate it while loading
+      final loadTime = Stopwatch()..start();
       progressTimer = Timer.periodic(const Duration(milliseconds: 300), (
         timer,
       ) {
-        if (_loadingCancelled) {
+        if (isCancelled()) {
           timer.cancel();
           return;
+        }
+        if (loadTime.elapsed > const Duration(seconds: 30)) {
+          loadingStatusMsg.value =
+              'Still loading $sizeGb GB. This can take a few minutes...';
         }
         // Gradually increase progress (asymptotic approach to 0.95)
         final current = loadingProgress.value;
@@ -168,10 +207,9 @@ class LlmService extends GetxService {
         }
       });
 
-      if (_loadingCancelled) {
+      if (isCancelled()) {
         progressTimer.cancel();
         await _fullTeardown();
-        _resetLoadingState();
         return;
       }
 
@@ -220,10 +258,9 @@ class LlmService extends GetxService {
       }
       progressTimer.cancel();
 
-      if (_loadingCancelled) {
+      if (isCancelled()) {
         // User cancelled while loading — full cleanup
         await _fullTeardown();
-        _resetLoadingState();
         return;
       }
 
@@ -267,15 +304,31 @@ class LlmService extends GetxService {
       }
       rethrow;
     } finally {
-      _resetLoadingState();
+      progressTimer?.cancel();
+      if (!isCancelled()) _resetLoadingState();
     }
+  }
+
+  /// Waits until the engine has started.
+  ///
+  /// llamadart starts it in a background isolate. When that fails, for example
+  /// because its library is missing, no error is reported
+  /// and every later call waits forever.
+  @visibleForTesting
+  static Future<void> waitForEngine(
+    LlamaBackend backend, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    await backend.getBackendName().timeout(
+      timeout,
+      onTimeout: () => throw Exception('The AI engine did not start.'),
+    );
   }
 
   void _resetLoadingState() {
     isLoadingModel.value = false;
     loadingProgress.value = 0.0;
     loadingStatusMsg.value = '';
-    _loadingCancelled = false;
   }
 
   /// Tokens/patterns the model may emit that should be stripped from output.
@@ -485,6 +538,8 @@ class LlmService extends GetxService {
   /// Full native teardown — dispose engine AND backend to prevent stale state.
   Future<void> _fullTeardown() async {
     if (_engine != null) {
+      // The engine finishes the current answer before it handles anything else
+      _engine!.cancelGeneration();
       try {
         await _engine!.dispose();
       } catch (_) {
@@ -502,7 +557,8 @@ class LlmService extends GetxService {
 
   /// Unload the current model and free memory.
   Future<void> unloadModel() async {
-    await _fullTeardown();
+    cancelLoading();
+    await _afterEngineTasks(_fullTeardown);
 
     // Disable wake lock when model is unloaded
     try {

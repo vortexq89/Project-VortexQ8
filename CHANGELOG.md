@@ -1,25 +1,104 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+Everything that changes in Project VortexQ8 is written down here, with the newest version first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - 2026-04-23
+## [1.0.0] - 2026-12-24
+
+The first release of Project VortexQ8. It is based on [Uncensored Local AI Multiplatform](https://github.com/techjarves/Uncensored-Local-AI-Multiplatform) 2.0.0 by Tech Jarves and contributors, with a new interface, many new features and a long list of fixes. Everything below is compared with that version.
 
 ### Added
+
+**Interface**
+- A new design for computers, tablets and phones, in a dark and a light theme that can follow the system.
+- Its own icon and mark. The mark turns while the model writes, faster for a faster model, and fills up while a model loads.
+- A search that looks through every message of every chat.
+- Rename a chat, copy a whole chat as Markdown, and give one chat its own instructions.
+- "Answer again" for the last answer, and a Continue button when an answer ran out of room.
+- Each answer keeps its speed, in tokens a second.
+
+**Answers**
+- Code in colors for its language, with a copy button.
+- Formulas are drawn, inside a line or on their own.
+- Tables fit their columns to the text, and scroll sideways when they are too wide for the screen.
+
+**Files and knowledge**
+- Attach text files, code and PDFs to a message. They are read on the device, and long files are shortened to fit.
+- A knowledge library for your own text files and PDFs. The app searches it before each answer, shows the passages it used, and understands follow-up questions such as "And how do I remove it?". When nothing in the library fits, it stays out of the way.
+- Sixteen ready-made knowledge packs with one tap each: about 140 MB of openly licensed references on reverse engineering, security, programming, operating systems, networking and games.
+
+**Models**
+- Suggestions for chat, coding, languages and security that fit the memory of the device.
+- Seven more models, from 1.1 GB for phones to 18.6 GB for large computers. All of them are uncensored and under an open license.
+- Filters by purpose, and the size, the memory it needs and the license of each model.
+- Add your own models from a file, a folder or a link. The address of a file page on Hugging Face works too.
+- The model from last time loads by itself with the first question.
+
+**Settings**
+- The context length, from 2048 to 32768 tokens, or an automatic value for the device.
+- Graphics chips of Apple devices, through Metal.
+
+**API**
+- A key, which the app makes by itself.
+- A page with the address, the key, samples for the terminal, Python and JavaScript, and a test request.
+- The first request loads the model from last time, so other programs work right after the app starts.
+- Token counts at the end of streamed answers (`stream_options.include_usage`), and `finish_reason: "length"` for an answer that was cut.
+
+**Releases**
+- An installer and a portable version for Windows, a .deb package and an archive for Linux, an app for macOS, an APK for Android, and an unsigned IPA for iOS.
+- GitHub checks and tests every push, and builds every release.
+
+### Changed
+- The app is named Project VortexQ8 and has its own app id, so it can be installed next to the original.
+- Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
+- The number of processor threads follows the device. Leaving one core for drawing made answers 70% faster on a computer with four cores, and larger computers use more of theirs.
+- A long answer is drawn less often while it is written, so phones keep up.
+
+### Fixed
+- Every model was asked in the chat format of one model family. Each model now gets the format it was trained with, which gives better answers.
+- The creativity setting had no effect.
+- Loading a model could wait forever at about 94%. It now fails with a message that says what to do.
+- Choosing another model during a load could leave the app loading forever.
+- The app could close without a message while a model loaded. The next start now says what happened, and goes back to the processor when a graphics chip was in use.
+- Answers could repeat their end, or keep running in the background after they were stopped.
+- A chat that became longer than the context could not be continued. The oldest messages are now left out.
+- Models that think before they answer showed their thoughts as part of the answer.
+- The speed counted the time to read the question, so it was too low.
+- Importing a model on a computer moved the file out of its folder. It is copied now, and a cancelled import leaves nothing behind.
+- A download that was refused or cut off could end up as a damaged model. The app now says what went wrong and continues where it stopped.
+- Two downloads at the same time could stop each other.
+- Models could not be downloaded on macOS, because the app was not allowed to use the network.
+- A new API port, and letting other devices connect, had no effect until the next start.
+
+### Security
+- The API needs a key. Before, every program and every website that was open in a browser could use the model.
+- Other devices always need the key, and websites are refused even when you turn the key off.
+- Links in answers only open websites and email addresses, and pictures in answers are not loaded, so an answer cannot send anything out.
+- Android no longer copies chats to its cloud backup.
+
+### Removed
+- Phi-3.5 Mini, the only model in the list that was not uncensored.
+- The web version, which could not run a model.
+
+## Before Project VortexQ8
+
+These notes come from Uncensored Local AI Multiplatform.
+
+### [2.0.0] - 2026-04-23
+
+#### Added
 - **Global Loading Overlay**: Real-time feedback during large model imports with dynamic pulse messages.
 - **Deduplication Logic**: Prevents duplicate model cards and synchronized loading states for models with the same filename.
 - **Log Viewer**: New "Logs" screen accessible from the drawer to track and share system logs for troubleshooting.
 - **RAM/Size Validation**: Safety dialogs that warn users before importing or loading models that exceed device resource thresholds.
 - **Manual Cache Management**: "Clear Temporary Cache" button in settings to reclaim storage from interrupted imports.
 
-### Changed
+#### Changed
 - **Optimized Model Imports**: Switched from slow stream-copying to instantaneous file-renaming (moving) for local file imports.
 - **Startup Resilience**: App no longer crashes on splash screen if the Local API port is already in use.
 - **UI Improvements**: Hidden '0%' percentage text on local imports for a cleaner indeterminate loading state.
 - **Version Bump**: Updated app version to v2.0.0.
 
-### Fixed
+#### Fixed
 - **Ghost Writing**: Resolved issue where AI generation continued after tapping the "Stop" button.
 - **Temporary Cache Bloat**: Automatic cleanup of massive temporary files after successful model imports.
 - **Address in Use Error**: Handled socket exceptions in `LocalApiServerService`.
-
----

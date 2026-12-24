@@ -1,4 +1,9 @@
+import 'dart:io';
+
 import 'package:get/get.dart';
+
+import '../main.dart' show appName, appVersion;
+import 'device_memory.dart';
 
 class LogEntry {
   final DateTime timestamp;
@@ -54,17 +59,17 @@ class LogService extends GetxService {
     }
   }
 
-  /// Export all logs as a single string for sharing.
+  /// All logs as one text, which begins with what a bug report needs.
   String exportAll() {
-    final buf = StringBuffer();
-    buf.writeln('=== Project VortexQ8 logs ===');
-    buf.writeln('Exported: ${DateTime.now().toIso8601String()}');
-    buf.writeln('Total entries: ${logs.length}');
-    buf.writeln('');
-    for (final entry in logs) {
-      buf.writeln(entry.formatted);
-    }
-    return buf.toString();
+    final memory = readDeviceMemoryGb();
+    return [
+      '$appName $appVersion',
+      'System: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+      'Processor threads: ${Platform.numberOfProcessors}',
+      if (memory != null) 'Memory: ${memory.toStringAsFixed(1)} GB',
+      '',
+      for (final entry in logs) entry.formatted,
+    ].join('\n');
   }
 
   void clear() => logs.clear();

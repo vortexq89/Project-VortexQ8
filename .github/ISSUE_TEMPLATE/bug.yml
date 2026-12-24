@@ -1,0 +1,45 @@
+name: Something does not work
+description: Tell what went wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Android
+        - iPhone or iPad
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: It is at the end of the settings.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: Leave this out when it has nothing to do with a model.
+      placeholder: Gemma 2 2B
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Settings > Logs > Copy all. The logs can name your files, so read them
+        before you paste them here.
+      render: text

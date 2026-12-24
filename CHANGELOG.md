@@ -39,6 +39,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 - The context length, from 2048 to 32768 tokens, or an automatic value for the device.
 - Graphics chips of Apple devices, through Metal.
 - The settings say when no graphics card is found and the processor does the work.
+- Copied logs begin with the version, the system and the memory, so they can go straight into a bug report. GitHub has forms for bug reports and ideas.
 
 **API**
 - A key, which the app makes by itself.
@@ -59,6 +60,7 @@ The first release of Project VortexQ8. It is based on [Uncensored Local AI Multi
 ### Changed
 - The app is named Project VortexQ8 and has its own app id, so it can be installed next to the original.
 - Chats, settings and models are no longer in the Documents folder, which OneDrive and iCloud often copy to the cloud. The README says where they are.
+- The Android app no longer asks for the right to start together with the phone. It never needed it.
 - The Windows version is 576 MB smaller. It came with files for CUDA and OpenBLAS that it never used.
 - The number of processor threads follows the device. Leaving one core for drawing made answers 70% faster on a computer with four cores, and larger computers use more of theirs.
 - A long answer is drawn less often while it is written, so phones keep up.

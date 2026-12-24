@@ -54,6 +54,12 @@ android {
         release {
             signingConfig =
                 signingConfigs.getByName(if (keystore != null) "release" else "debug")
+            // Small parts of some packages exist for other processors too. With
+            // them the app could be installed there, but it would not start.
+            ndk {
+                abiFilters.clear()
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 }

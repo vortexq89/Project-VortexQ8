@@ -28,6 +28,7 @@ dependencies:
   path: ^1.9.1                     # Path string utilities
   ffi: ^2.1.4                      # Native calls that read the device's memory
   file_picker: ^8.1.7              # Cross-platform file/folder picker
+  pdfium_flutter: ^0.2.3           # Read text from attached PDF files
 
   # ── UI Helpers ───────────────────────────────────────────────────
   flutter_markdown: ^0.7.6         # Render AI markdown responses
